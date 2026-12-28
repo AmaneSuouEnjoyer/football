@@ -198,7 +198,7 @@ async function runLeagueTestSimulation(){
       const fx=fixtures(teams.length),gbMap=new Map();
       L={teams,me:-1,year:1,baseSeason:ss,season:ss,carryPool:[],fx,cup:null,results:{},events:{},coachScores:{},gk:{},snap:{},h2h:[],h2hSeq:0,injLog:[],mgrEvents:[],managers:{},managerPool:[],_mgrSeq:0,_presSeq:0,w:0,honours:[],_lgRecorded:false,career:{},restEasyCup:false};
       teams.forEach((t,i)=>{
-        t.rep=getRep(ss,t.name,dv);t.div=dv;t.stadium=getStadium(ss,t.name);t.repProg={slWins:0,cupWins:0,dryStreak:0,lowHalf:0};t.repHistory=[];t.momentum=0;
+        t.rep=getRep(ss,t.name,dv);t.div=1;/* test lab runs one league at a time */t.stadium=getStadium(ss,t.name);t.repProg={slWins:0,cupWins:0,dryStreak:0,lowHalf:0};t.repHistory=[];t.momentum=0;
         t.xi=t.xi.map(p=>{const c=t.squad.find(q=>q.n===p.n);if(c)c.at=p.at;return c||p});
         t.lineup=makeLineup(t,i);
         const dc=db.coaches.find(c=>c.t===t.name&&c.s===ss)||db.coaches.find(c=>c.t===t.name&&!c.s);
@@ -476,6 +476,7 @@ function renderTestLab(){
     +(isLg?'':`<div class="cols" style="margin-bottom:16px">${renderCard('A')}${renderCard('B')}</div>`)
     +`<section class="card" style="margin-bottom:16px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><div><h2 style="margin:0">Simulation Settings Sandbox</h2><small class="mute">Tweak numbers freely and run simulations to compare. Only <b>Save as Game Settings</b> writes to <b>${hasServer?'sl-data.js':'browser storage'}</b> and the normal game.</small></div><div class="row"><button type="button" class="go" data-tlrun="1">${isLg?'Run League Sim':'Run Match Sim'}</button><button type="button" id="tlRevertBtn">Revert to Last Saved</button><button type="button" id="tlDefaultsBtn">Load Built-in Defaults</button><button type="button" id="tlSaveBtn" class="go">Save as Game Settings</button></div></div>`
     +(TL.msg?`<p class="mute" style="margin:0 0 8px"><b>${esc(TL.msg)}</b></p>`:'')
+    +`<details open><summary>2D Engine Settings</summary><div class="tl-simgrid">${['e2Volume','e2Conv','e2Star','e2StarFin','e2Spread','e2Gap','e2Assist','e2StShot','e2StFeed','e2WingShot','e2AmcShot','e2AmcFeed','e2AmcAssist','e2StAssist','e2Hold','e2Stamina','e2Late','e2Corners','e2Pens'].map(mkFieldBox).join('')}</div></details>`
     +`<details open><summary>Match Engine, Possession, xG, Scoring &amp; Ratings</summary><div id="tlSimGrid" class="tl-simgrid">${coreKeys.map(mkFieldBox).join('')}</div></details>`
     +`<details><summary>Position Goal &amp; Assist Weights + Coach / Derby Multipliers</summary>${posHtml}<div class="tl-simgrid">${otherKeys.map(mkFieldBox).join('')}</div></details></section>`
     +`<div id="tlResults"></div>`;

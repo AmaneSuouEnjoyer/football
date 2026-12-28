@@ -742,3 +742,24 @@ $('start').onclick=async()=>{
   TWIN=null;$('tTransfer').disabled=true;$('tTransfer').hidden=true;
   selTeamIdx=null;posPin.clear();$('tLeague').disabled=false;$('tCup').disabled=false;$('team').innerHTML='';draw();drawLeague();drawCup();show('League');
 };
+
+/* 2D engine settings */
+SIM_FIELDS.push(['e2Volume','2D shot volume',0.5,3,0.05,'Higher = more shots and goals']);SIM_DEF.e2Volume=2.05;if(SIM.e2Volume===undefined)SIM.e2Volume=2.05;
+SIM_FIELDS.push(['e2Conv','2D conversion',0.5,1.6,0.02,'Higher = more goals from the same shots']);SIM_DEF.e2Conv=1.15;if(SIM.e2Conv===undefined)SIM.e2Conv=1.15;
+SIM_FIELDS.push(['e2Star','2D star power',0,6,0.25,'How much attacking stats decide who gets the ball and shoots']);SIM_DEF.e2Star=1.75;if(SIM.e2Star===undefined)SIM.e2Star=1.75;
+SIM_FIELDS.push(['e2StarFin','2D star finishing',0,1.5,0.05,'How much attacking stats help finishing']);SIM_DEF.e2StarFin=0.35;if(SIM.e2StarFin===undefined)SIM.e2StarFin=0.35;
+SIM_FIELDS.push(['e2Spread','2D goal sharing',0,0.6,0.02,'Higher = a player who already shot today shoots less']);SIM_DEF.e2Spread=0.6;if(SIM.e2Spread===undefined)SIM.e2Spread=0.6;
+SIM_FIELDS.push(['e2Gap','2D club strength gap',0.1,1,0.02,'Lower = closer league']);SIM_DEF.e2Gap=0.1;if(SIM.e2Gap===undefined)SIM.e2Gap=0.1;
+SIM_FIELDS.push(['e2Assist','2D assist credit',0,1,0.05,'Share of final passes counted as assists']);SIM_DEF.e2Assist=0.92;if(SIM.e2Assist===undefined)SIM.e2Assist=0.92;
+SIM_FIELDS.push(['e2StShot','2D striker shooting',0.2,1.5,0.02,'How often strikers shoot']);SIM_DEF.e2StShot=0.48;if(SIM.e2StShot===undefined)SIM.e2StShot=0.48;
+SIM_FIELDS.push(['e2StFeed','2D passes to strikers',0.2,1.5,0.02,'How often strikers get the ball']);SIM_DEF.e2StFeed=0.62;if(SIM.e2StFeed===undefined)SIM.e2StFeed=0.62;
+SIM_FIELDS.push(['e2WingShot','2D winger shooting',0.2,1.5,0.02,'How often wingers shoot']);SIM_DEF.e2WingShot=0.84;if(SIM.e2WingShot===undefined)SIM.e2WingShot=0.84;
+SIM_FIELDS.push(['e2AmcShot','2D AMC shooting',0.2,1.5,0.02,'Lower if your AMC scores too much']);SIM_DEF.e2AmcShot=0.68;if(SIM.e2AmcShot===undefined)SIM.e2AmcShot=0.68;
+SIM_FIELDS.push(['e2AmcFeed','2D passes to AMC',0.2,1.5,0.02,'Lower if your AMC gets too many goals and assists']);SIM_DEF.e2AmcFeed=0.85;if(SIM.e2AmcFeed===undefined)SIM.e2AmcFeed=0.85;
+SIM_FIELDS.push(['e2AmcAssist','2D AMC assist credit',0,1.5,0.05,'Multiplies assist credit for AMCs']);SIM_DEF.e2AmcAssist=0.85;if(SIM.e2AmcAssist===undefined)SIM.e2AmcAssist=0.85;
+SIM_FIELDS.push(['e2StAssist','2D striker assist credit',0,1.5,0.05,'Multiplies assist credit for strikers']);SIM_DEF.e2StAssist=0.8;if(SIM.e2StAssist===undefined)SIM.e2StAssist=0.8;
+SIM_FIELDS.push(['e2Hold','2D ball holding effect',0,3,0.1,'Keeping the ball when dribbling or pressed']);SIM_DEF.e2Hold=1.2;if(SIM.e2Hold===undefined)SIM.e2Hold=1.2;
+SIM_FIELDS.push(['e2Stamina','2D stamina effect',0,3,0.1,'How much low stamina hurts after half-time']);SIM_DEF.e2Stamina=1.2;if(SIM.e2Stamina===undefined)SIM.e2Stamina=1.2;
+SIM_FIELDS.push(['e2Late','2D late-goal effect',0,3,0.1,'Higher = more goals late in matches']);SIM_DEF.e2Late=1.8;if(SIM.e2Late===undefined)SIM.e2Late=1.8;
+SIM_FIELDS.push(['e2Corners','2D corner frequency',0.5,2,0.05,'More or fewer corners']);SIM_DEF.e2Corners=1.35;if(SIM.e2Corners===undefined)SIM.e2Corners=1.35;
+SIM_FIELDS.push(['e2Pens','2D penalty frequency',0,3,0.1,'More or fewer penalties']);SIM_DEF.e2Pens=1.3;if(SIM.e2Pens===undefined)SIM.e2Pens=1.3;

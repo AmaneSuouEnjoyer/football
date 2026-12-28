@@ -1,0 +1,15 @@
+# Ignore everything by default
+*
+
+# Allow folders to be scanned
+!*/
+
+# Keep only JS, HTML, BAT, and .gitignore itself
+!*.js
+!*.html
+!*.bat
+!.gitignore
+
+# Still ignore backup files that happen to end in .js
+*.bak*
+__pycache__/

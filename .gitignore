@@ -8,6 +8,7 @@
 !*.js
 !*.html
 !*.bat
+!*.css
 !.gitignore
 
 # Still ignore backup files that happen to end in .js

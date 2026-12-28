@@ -1,0 +1,151 @@
+<!doctype html>
+<!-- PATCH NOTE: When writing Python patches for this file, always use short exact 1-line pure-ASCII anchors, raw strings r"""...""", and verify leading spaces. -->
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Süper Lig 38-0-0</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&amp;family=Barlow+Condensed:wght@600;800&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="sl-style.css">
+</head>
+<body>
+<main>
+<div class="hdr"><h1>Süper Lig 38-0-0</h1><span class="row" style="gap:8px"><button type="button" id="themeBtn" style="padding:3px 9px;font-size:12px;background:#1c3d32;color:#fff;border-color:#e6b800">Theme</button><span id="srvBadge" class="badge"></span><small class="mute">Draft from any season · Compete in any season</small></span></div>
+<nav><button id="tPlay" aria-pressed="true">Play</button><button id="tCoaches" aria-pressed="false">Coaches &amp; sim</button><button id="tData" aria-pressed="false">Players and teams</button><button id="tLeague" aria-pressed="false" disabled="">League</button><button id="tCup" aria-pressed="false" disabled="">Turkish Cup</button><button id="tTransfer" aria-pressed="false" disabled="" hidden="">Transfers</button><button id="tTest" aria-pressed="false">Test Lab</button></nav>
+
+<div id="play" class="cols">
+<div class="card">
+<div class="row" style="margin-bottom:8px"><select id="form" aria-label="Formation"></select><button id="reset">New draft</button><button id="practice" title="Auto-roll 11 players &amp; a coach so you can pick a team to replace">Practice mode</button><label><input type="checkbox" id="hide"> Hide ratings while drafting</label><strong id="score"></strong></div>
+<div class="row" id="go" style="margin-bottom:8px" hidden=""><label>Your XI replaces <select id="rep"></select></label><button id="start" class="go">Start league</button></div>
+<div id="pitch"></div><div id="draftSubsBox" class="rbox" style="margin-top:8px" hidden=""></div>
+</div>
+<div class="card">
+<div class="rbox"><div class="row" style="justify-content:space-between;margin-bottom:4px"><small><b>Roll pool (seasons)</b></small><span class="row" style="gap:6px"><label class="mute" style="font-size:12px">AI league <select id="lgSeason" style="padding:2px 6px;font-size:12px"></select></label><button type="button" id="addSeasonBtn" class="chip">+ Add season</button></span></div><div id="rollSeasons" class="row"></div></div>
+<div id="reel" aria-live="polite"></div>
+<div class="row"><button id="spin" class="go">Spin</button><button id="spinC">Spin for coach</button></div>
+<p id="coachLine" class="mute" style="margin:8px 0 4px"></p>
+<p id="hint" class="mute" style="margin:4px 0 8px"></p>
+<div id="squad" class="list"></div>
+</div>
+</div>
+
+<div id="coaches" hidden="">
+<section><h2>Coaches</h2>
+<p class="mute">The coach whose Team matches a club manages that club in the league (if two share a team, the first one listed gets it). Free agents only show up in the coach spin in the Play tab. Tap Edit to change a coach, or set their Team to move them to another club.</p>
+<p class="mute">A coach's <b>rating</b> is their quality, 1 to 99 — the same scale as player ratings. During a season it moves with results: every game the coach earns a match score (their starting rating, lifted for a win, lowered for a loss, plus a little per goal), and their rating becomes the average of those scores. So an in-form coach plays above their rating and a struggling one below it. The league's Coaches table shows the season's drift.</p>
+<p class="mute">Everything you change here saves instantly to <b>sl-data.js</b> when launched via <b>play.bat</b> (keeping up to 3 rotating backups: <code>sl-data.bak1–3.js</code>). <b id="lastSaved">Ready.</b></p>
+<div class="row"><input id="coachN" placeholder="Name"><input id="coachT" placeholder="Team (empty = free agent)" list="teams" size="18"><select id="coachS" aria-label="Coach season"></select><input id="coachR" type="number" min="1" max="99" placeholder="Rating (1-99)"><input id="coachA" type="number" min="28" max="90" placeholder="Age" style="width:76px"><select id="coachSt" aria-label="Favorite style"><option value="balanced">Balanced</option><option value="attacking">Attacking</option><option value="defensive">Defensive</option><option value="possessive">Possessive</option></select><button id="addCoach" class="go">Add coach</button><span id="cmsg" class="mute" role="status"></span></div>
+<div class="row" style="margin-top:8px"><label>Season view <select id="coachFilterS"></select></label><input id="coachFind" placeholder="Search coach or team"></div>
+<div id="coachSeasonTeams" class="row" style="margin-top:8px"></div>
+<div id="coachList" class="list"></div>
+<div class="row" style="margin-top:8px"><button id="resetCoaches">Restore default coaches</button></div>
+</section>
+<details id="simBox"><summary>Sim settings — edit the engine</summary><div id="simGrid"></div><div class="row"><button id="simSave" class="go">Save settings</button><button id="simReset">Reset to defaults</button><span id="simMsg" class="mute" role="status"></span></div><p class="mute" style="margin-top:4px">Applies to matches played after saving; played results keep their score. Formation multipliers stay in the code (FORM_MOD). Settings are remembered on this device.</p><hr style="border:none;border-top:1px solid var(--line);margin:14px 0"><h3 style="margin:0 0 6px;font-family:'Barlow Condensed',Impact,sans-serif;font-size:20px">Derbies by season</h3><p class="mute" style="margin:0 0 8px">Choose rivalries for each season. <b>Small derbies</b> multiply form &amp; momentum changes (default 2×), raise card intensity, and add a slight home boost. <b>Big derbies</b> hit harder (default 3×) with even more cards, home intensity, and coach impact. If your drafted XI replaces a club, it inherits that club's derbies.</p><div class="row" style="margin-bottom:8px"><label>Season <select id="derbySeason"></select></label><select id="derbyA" aria-label="First derby team"></select><span>vs</span><select id="derbyB" aria-label="Second derby team"></select><select id="derbyType" aria-label="Derby size"><option value="big">Big derby</option><option value="small">Small derby</option></select><label style="font-size:12.5px"><input type="checkbox" id="derbyAllSeasons"> All matching seasons</label><button type="button" id="addDerby" class="go">Add derby</button><button type="button" id="resetDerbies">Restore default derbies</button></div><div id="derbyList" class="list" style="max-height:240px"></div><span id="derbyMsg" class="mute" role="status"></span><hr style="border:none;border-top:1px solid var(--line);margin:14px 0"><h3 style="margin:0 0 6px;font-family:'Barlow Condensed',Impact,sans-serif;font-size:20px">Team Reputations by season (1–10)</h3><p class="mute" style="margin:0 0 8px">Reputation (1–10) sets <b>transfer priority</b> and lowers <b>player wages</b>. +1 rep for winning 3 Süper Lig titles or 3 Turkish Cups; −1 for 3 back-to-back trophyless seasons (stops at 5); −1 for finishing in the lower half 2 times (stops dropping from lower-half finishes at the floor below, default 3 — e.g. if set to 5, teams at 5 won't drop from lower-half finishes).</p><div class="row" style="margin-bottom:8px"><label>Season <select id="repSeason"></select></label><label>Lower-half drop floor <input id="repFloor" type="number" min="1" max="10" style="width:68px"></label><button type="button" id="saveReps" class="go">Save reputations</button><button type="button" id="resetReps">Restore defaults</button><span id="repMsg" class="mute" role="status"></span></div><div id="repList" class="list" style="max-height:260px"></div><hr style="border:none;border-top:1px solid var(--line);margin:14px 0"><h3 style="margin:0 0 6px;font-family:'Barlow Condensed',Impact,sans-serif;font-size:20px">Team Starting Budgets by season (€M)</h3><p class="mute" style="margin:0 0 8px">Set each team's Season 1 starting money (€M) individually. Leave/reset to default to calculate from club reputation (unless the flat override above is &gt; 0).</p><div class="row" style="margin-bottom:8px"><label>Season <select id="budgetSeason"></select></label><button type="button" id="saveBudgets" class="go">Save budgets</button><button type="button" id="resetBudgets">Restore defaults</button><span id="budgetMsg" class="mute" role="status"></span></div><div id="budgetList" class="list" style="max-height:260px"></div><hr style="border:none;border-top:1px solid var(--line);margin:14px 0"><h3 style="margin:0 0 6px;font-family:'Barlow Condensed',Impact,sans-serif;font-size:20px">Club Presidents by season (AI clubs)</h3><p class="mute" style="margin:0 0 8px">Customize any AI club's starting president (name, age &amp; traits). Any club left unedited gets a randomly generated president with plausible traits when the league starts. <b>Your XI</b> never has a president.</p><div class="row" style="margin-bottom:8px"><label>Season <select id="presSeason"></select></label><button type="button" id="savePres" class="go">Save presidents</button><button type="button" id="randPres">Randomize season</button><button type="button" id="multiPresBtn">+ Multi-season president</button><button type="button" id="resetPres">Clear custom</button><span id="presMsg" class="mute" role="status"></span></div><div id="presSavedList" class="row" style="margin-bottom:8px"></div><div id="presList" class="list" style="max-height:300px"></div><hr style="border:none;border-top:1px solid var(--line);margin:14px 0"><h3 style="margin:0 0 6px;font-family:'Barlow Condensed',Impact,sans-serif;font-size:20px">Club Stadiums by season</h3><p class="mute" style="margin:0 0 8px">Set each club's stadium name, capacity, and base fill %. Fans surge for early games, derbies, Week 10+ top clashes, and high-rep visitors, and dip for mid-table or dead-rubber games. Attendance drives both home advantage and matchday income.</p><div class="row" style="margin-bottom:8px"><label>Season <select id="stadSeason"></select></label><label>League <select id="stadDivFilter"><option value="">All leagues</option><option value="L1">1st League</option><option value="L2">2nd League</option><option value="L3">3rd League</option></select></label><button type="button" id="saveStads" class="go">Save stadiums</button><button type="button" id="multiStadBtn">+ Multi-season stadium</button><button type="button" id="resetStads">Restore defaults</button><span id="stadMsg" class="mute" role="status"></span></div><div id="stadSavedList" class="row" style="margin-bottom:8px"></div><div id="stadList" class="list" style="max-height:300px"></div><hr style="border:none;border-top:1px solid var(--line);margin:14px 0"><h3 style="margin:0 0 6px;font-family:'Barlow Condensed',Impact,sans-serif;font-size:20px">Club Colors (CM 03/04 UI)</h3><p class="mute" style="margin:0 0 8px">Set primary &amp; secondary colors for any club (used on headers, match popups, and table swatches). Saved separately without touching player/team data.</p><div class="row" style="margin-bottom:8px"><label>Season <select id="colSeason"></select></label><label style="font-size:12.5px"><input type="checkbox" id="colAllMatch" checked> Apply across all seasons (matching names)</label><button type="button" id="saveColors" class="go">Save colors</button><button type="button" id="resetColors">Restore defaults</button><span id="colMsg" class="mute" role="status"></span></div><div id="colList" class="list" style="max-height:280px"></div></details>
+</div>
+
+<div id="league" hidden="">
+<div id="divTabs" class="row" style="margin-bottom:8px" hidden=""></div>
+<div id="seasonBanner" class="card banner" hidden="" style="margin-bottom:10px"></div>
+<div id="lgSubTabs" class="subnav" role="tablist" aria-label="League sections">
+  <button type="button" data-lgtab="overview" aria-pressed="true">Table &amp; Fixtures</button>
+  <button type="button" data-lgtab="stats" aria-pressed="false">Personal Stats</button>
+  <button type="button" data-lgtab="honours" aria-pressed="false">Coaches &amp; Honours</button>
+  <button type="button" data-lgtab="att" aria-pressed="false">Attendance &amp; Engine</button>
+  <button type="button" data-lgtab="pos" aria-pressed="false">Position History</button>
+</div>
+<div id="lgPane_overview">
+  <div class="cols lgTop">
+    <section class="card"><h2>Table</h2><div class="wide" id="table"></div><div id="team" style="margin-top:12px"></div></section>
+    <section class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><div class="row"><button id="prev">Previous</button><h2 id="week" style="margin:0;border:none;padding:0"></h2><button id="next">Next</button></div><span id="wkState" class="badge"></span></div><div class="row" style="margin-bottom:8px"><button id="simWeek" class="go">Play week</button><button id="nextUnplayed" hidden="">Next week</button><button id="simAll">Play first half</button></div><p class="mute" style="margin:0 0 8px">Tap a match for its stats. Every season reshuffles the draw while mirroring both halves.</p><div id="cupWeekNote" class="rbox" hidden="" style="margin-bottom:8px"></div><div id="games" class="list" style="max-height:540px"></div></section>
+  </div>
+</div>
+<div id="lgPane_stats" hidden="">
+  <div class="cols" style="margin-bottom:12px">
+    <section class="card"><h2>Goal scorers</h2><div class="tblScroll" id="scorers" style="max-height:360px"></div></section>
+    <section class="card"><h2>Assists</h2><div class="tblScroll" id="assists" style="max-height:360px"></div></section>
+  </div>
+  <div class="cols" style="margin-bottom:12px">
+    <section class="card"><h2>Goals + assists</h2><div class="tblScroll" id="gaTbl" style="max-height:360px"></div></section>
+    <section class="card"><h2>Clean sheets</h2><div class="tblScroll" id="csTbl" style="max-height:360px"></div></section>
+  </div>
+  <section class="card" style="margin-bottom:12px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0;border:none;padding:0">Goals + assists per minute played</h2><div id="gaMinFilter" class="row"></div></div><div class="tblScroll" id="gaMinTbl" style="max-height:380px"></div></section>
+  <section class="card"><h2>Best XI</h2><div id="bestXiTbl"></div></section>
+</div>
+<div id="lgPane_honours" hidden="">
+  <div class="stackGrid">
+    <section class="card"><h2>Coaches</h2><div class="tblScroll" id="coachTbl" style="max-height:420px"></div></section>
+    <section class="card"><h2>Honours &amp; Trophies (This Game)</h2><div id="honoursBox"></div></section>
+  </div>
+</div>
+<div id="lgPane_att" hidden="">
+  <div class="stackGrid">
+    <section class="card" id="attCard"></section>
+    <section class="card" id="engineStatsCard"></section>
+  </div>
+</div>
+<div id="lgPane_pos" hidden="">
+  <section class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0;border:none;padding:0">League position history</h2><div class="row"><button type="button" id="posTopBtn" class="chip" aria-pressed="true">Top 6 + You</button><button type="button" id="posAllBtn" class="chip" aria-pressed="false">All teams</button></div></div><div id="posChart"></div></section>
+</div>
+</div>
+<div id="cup" hidden=""><div id="cupBanner" class="card banner" hidden="" style="margin-bottom:16px"></div><section class="card" style="margin-bottom:16px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Turkish Cup</h2><span id="cupState" class="badge"></span></div><div class="row" style="margin-bottom:8px"><button id="cupSimWeek" class="go">Play week</button><button id="cupNextBtn" hidden="">Play to next cup week →</button><button id="cupSimAll">Play first half</button></div><p id="cupSched" class="mute" style="margin:0"></p><label class="row" style="margin-top:8px;font-size:13px"><input type="checkbox" id="cupRestChk"> Auto-rest Your XI stars in easy cup ties (same week as league)</label></section><section class="card" style="margin-bottom:16px"><h2>Knockout bracket</h2><div id="cupBracket" class="bracket"></div></section><div class="cols"><section class="card"><h2>Cup matches</h2><div id="cupMatches" class="list" style="max-height:420px"></div></section><section class="card"><h2>Cup top scorers</h2><div class="wide" id="cupScorers" style="max-height:420px;overflow:auto"></div></section></div></div>
+<div id="transfer" hidden=""></div>
+<div id="test" hidden=""></div>
+<dialog id="dlg"></dialog>
+<dialog id="mdlg" aria-label="Match details"></dialog>
+<dialog id="pdlg" aria-label="Player details"></dialog>
+<dialog id="tdlg" aria-label="Team details"></dialog>
+<dialog id="mgdlg" aria-label="Manager details"></dialog>
+<dialog id="prdlg" aria-label="President details"></dialog>
+<dialog id="tsdlg" aria-label="Team season stats"></dialog>
+<dialog id="pedlg" aria-label="Edit player"></dialog>
+<div id="svgTip" class="svgtip" hidden></div>
+<div id="data" hidden="">
+<section><h2>Paste import</h2>
+<p class="mute">Paste an FMInside list, or one player per line as: Name, Team, Positions, Rating (separate several positions with /). A database backup works too.</p>
+<div class="row" style="margin-bottom:8px"><label>Season template <select id="season"></select></label><label>League <select id="addLeague"><option value="1">1st League</option><option value="2">2nd League</option></select></label><label>Add to <select id="addTarget"><option value="db">Club squads</option><option value="pool">Transfer Pool</option></select></label></div>
+<textarea id="paste" aria-label="Players to import" placeholder="Mauro Icardi, Galatasaray, ST, 75, 31"></textarea>
+<div class="row"><button id="imp" class="go">Import players</button><button id="impAges" type="button">Update ages only</button><span id="msg" role="status"></span></div>
+</section>
+<section><h2>FMInside Attributes Import (CSV)</h2>
+<p class="mute">Paste or upload a CSV of FMInside player attributes (accepts both 0-100 and 1-20 scales, with or without URL/extra columns). Raw stats are saved as <b>1-20</b> in <code>db.fmProfiles</code>, mapped to the 12 game traits with <b>±2 jitter</b>, and calibrated to keep each player's existing <b>DB OVR</b>.</p>
+<div class="row" style="margin-bottom:8px"><label>Target season <select id="fmImpSeason"><option value="">All seasons</option></select></label><label>Apply to <select id="fmImpTarget"><option value="both">Clubs + Transfer Pool</option><option value="db">Clubs only</option><option value="pool">Transfer Pool only</option></select></label><label style="font-size:12.5px"><input type="checkbox" id="fmImpOverwrite"> Overwrite already-weighted players</label><label>Upload CSV <input type="file" id="fmImpFile" accept=".csv,.txt,text/csv,text/plain"></label></div>
+<textarea id="fmPaste" style="height:120px" placeholder="Name,Crossing,Dribbling,Finishing,..."></textarea>
+<div class="row" style="margin-top:6px"><button type="button" id="fmImpBtn" class="go">Import FM Attributes</button><button type="button" id="fmRecalcAllBtn">↺ Recalc all FM players</button><span id="fmImpMsg" role="status" class="mute"></span></div>
+<div id="fmImpSummary" class="rbox" hidden="" style="margin-top:8px;max-height:160px;overflow:auto;font-size:12.5px"></div>
+</section>
+<section><h2>Quick add</h2>
+<div class="row"><input id="qn" placeholder="Player name"><input id="qt" placeholder="Team" list="teams"><input id="qp" placeholder="Positions, e.g. DC/DM" size="18"><input id="qr" type="number" min="1" max="99" placeholder="Rating"><input id="qaAge" type="number" min="15" max="45" placeholder="Age" style="width:76px"><button id="qa">Add player</button></div>
+<div class="row" style="margin-top:8px"><input id="nt" placeholder="New team name"><button id="at">Add team</button></div>
+<datalist id="teams"></datalist>
+<p class="mute">Positions: GK, DL, DC, DR, WBL, WBR, DM, ML, MC, MR, AML, AMC, AMR, ST</p>
+</section>
+<section><h2>3rd League Team Names</h2>
+<p class="mute">Per-season names only (players &amp; coaches generate automatically if promoted to 2nd League). Assign custom stadiums for them under Coaches &amp; sim → Club Stadiums.</p>
+<div class="row" style="margin-bottom:6px"><label>Season <select id="l3Season"></select></label><label>Copy from <select id="l3CopyFrom"></select></label><button type="button" id="copyL3Btn">Copy names</button><button type="button" id="copyL3AllBtn" title="Copy this season's 3rd League names to all seasons">Copy to all</button></div>
+<div class="row"><input id="l3Input" placeholder="Add team(s), comma-separated" size="30"><button type="button" id="addL3Btn">Add 3rd League names</button><span id="l3Msg" class="mute" role="status"></span></div>
+<div id="l3List" class="row" style="margin-top:8px"></div>
+</section>
+<section><h2 id="count"></h2>
+<div class="row" style="margin-bottom:8px"><button type="button" id="viewClubBtn" class="chip" aria-pressed="true">Club players</button><button type="button" id="viewPoolBtn" class="chip" aria-pressed="false">Transfer Pool (0)</button><button type="button" id="viewIncBtn" class="chip" aria-pressed="false">Incomplete (0)</button><button type="button" id="biasStudioBtn" class="chip" aria-pressed="false">⚡ Attribute &amp; Bias Studio</button><button type="button" id="saveAllAgesBtn" class="go" hidden="" style="margin-left:auto">Save entered ages</button><button type="button" id="bulkMoveBtn" class="chip" style="margin-left:auto">Move/Copy filtered → Pool</button></div>
+<div id="ageWarn" class="rbox" hidden="" style="border-color:#d9770688"></div>
+<div class="row"><select id="dataSeason" aria-label="Filter by season"></select><select id="dataLeague" aria-label="Filter by league"><option value="">All leagues</option><option value="1">1st League</option><option value="2">2nd League</option></select><select id="dataTeam" aria-label="Filter by team"></select><input id="find" placeholder="Search name or team"><label>Import players file (.txt) <input type="file" id="file" accept=".txt,.json,text/plain"></label><button id="dlFallback" type="button" hidden="">Download sl-data.js</button><span id="saveNote" class="mute"></span></div>
+<div class="row" style="margin-top:6px"><label style="font-size:12.5px">Age <input id="findAgeMin" type="number" min="15" max="45" placeholder="Exact/Min" style="width:86px;padding:4px 7px"></label><label style="font-size:12.5px">– <input id="findAgeMax" type="number" min="15" max="45" placeholder="Max" style="width:66px;padding:4px 7px"></label><select id="findPos" aria-label="Filter by position"><option value="">All pos</option><option>GK</option><option>DL</option><option>WBL</option><option>DC</option><option>DR</option><option>WBR</option><option>DM</option><option>ML</option><option>MC</option><option>MR</option><option>AML</option><option>AMC</option><option>AMR</option><option>ST</option></select><label style="font-size:12.5px">OVR <input id="findOvrMin" type="number" min="1" max="99" placeholder="Min" style="width:64px;padding:4px 7px">–<input id="findOvrMax" type="number" min="1" max="99" placeholder="Max" style="width:64px;padding:4px 7px"></label><select id="findAttrMode" aria-label="Filter by attribute source"><option value="">All stats</option><option value="fm">FM imported only</option><option value="weighted">Weighted / Edited only</option><option value="auto">Auto (unedited) only</option></select><select id="dataSort" aria-label="Sort players"><option value="ovr_desc">OVR ↓</option><option value="ovr_asc">OVR ↑</option><option value="age_asc">Age ↑</option><option value="age_desc">Age ↓</option><option value="name_asc">Name A–Z</option></select><button type="button" id="clearDataFiltersBtn" class="chip">Clear filters</button><button type="button" id="renameTeamBtn" class="chip">✏️ Rename / Merge team…</button></div>
+<div id="dataTeams" class="row" style="margin-top:8px"></div>
+<div id="dataWork"><div id="all" class="list"></div><div id="biasStudioPane" class="card" hidden=""></div></div>
+</section>
+</div>
+</main>
+<script src="sl-data.js"></script>
+<script src="sl-seed.js"></script>
+<script src="sl-db.js"></script>
+<script src="sl-attrs.js"></script>
+<script src="sl-import.js"></script>
+<script src="sl-world.js"></script>
+<script src="sl-draft.js"></script>
+<script src="sl-engine.js"></script>
+<script src="sl-engine-2d.js"></script>
+<script src="sl-cup.js"></script>
+<script src="sl-league-ui.js"></script>
+<script src="sl-aging.js"></script>
+<script src="sl-transfers.js"></script>
+<script src="sl-admin.js"></script>
+<script src="sl-testlab.js"></script></body></html>

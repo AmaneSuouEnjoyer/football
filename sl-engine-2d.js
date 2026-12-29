@@ -10,17 +10,17 @@ const STYLE_2D={
 const PHYS_MENT_KEYS=new Set(['spd','sta','phy','dec','def','drb','hld']);
 const _formAnchorsCache={};
 const TUNE_2D={
-  star:2,
-  shot:{ST:0.58,AMC:0.92,WIDE_AM:0.95,WIDE_MID:0.90,MID:0.95,DEF:0.80}, // how often each role shoots
-  feed:{ST:0.68,AMC:1.05,WIDE:1.10,MID:1.05},  // how often each role receives the ball in attack
-  feedSkill:2.4,   // higher = team looks for its best attackers more
+  star:1.25,
+  shot:{ST:0.56,AMC:0.96,WIDE_AM:0.76,WIDE_MID:0.76,MID:1.00,DEF:0.95}, // how often each role shoots
+  feed:{ST:0.72,AMC:1.10,WIDE:0.94,MID:1.12},  // how often each role receives the ball in attack
+  feedSkill:1.15,   // higher = team looks for its best attackers more
   shotSkill:1.5,   // higher = good shooters pull the trigger more
   finish:1.20,     // higher = shooting vs keeper matters more (was 1.05)
   volume:1.65,     // global shot volume (goals per match)
   gap:0.40         // strength gap between clubs: 1 = old behaviour, lower = closer league
 };
-const star2D=p=>{if(p._pg>=3)return 1;const r=p.raw,v=(r.sht??50)*0.30+(r.drb??50)*0.20+(r.hld??50)*0.15+(r.spd??50)*0.15+(r.dec??50)*0.10+(r.hed??50)*0.10;
-  return clamp(Math.pow(Math.max(1,(v+p.formAdd*0.5)*p.oopMul)/70,TUNE_2D.star),0.50,2.10)};
+const star2D=(p,ref=70)=>{if(p._pg>=3)return 1;const r=p.raw,v=(r.sht??50)*0.30+(r.drb??50)*0.20+(r.hld??50)*0.15+(r.spd??50)*0.15+(r.dec??50)*0.10+(r.hed??50)*0.10;
+  return clamp(Math.pow(Math.max(1,(v+p.formAdd*0.5)*p.oopMul)/ref,TUNE_2D.star),0.50,2.10)};
 // Player quality is compared with his own team-mates, so it decides WHO shoots, not how many shots a weak club gets.
 const qShot2D=p=>Math.max(1,((p.raw.sht??50)+p.formAdd)*p.oopMul);
 const qAtt2D=p=>Math.max(1,((p.raw.sht??50)*0.35+(p.raw.spd??50)*0.25+(p.raw.hed??50)*0.15+(p.raw.dec??50)*0.15+(p.raw.drb??50)*0.10+p.formAdd)*p.oopMul);
@@ -82,7 +82,7 @@ function simulate2D(h,a,derby,opts={}){
   TUNE_2D.feed.AMC=SIM.e2AmcFeed??0.85;
   const _amcA=SIM.e2AmcAssist??0.85,_stA2=SIM.e2StAssist??0.45,_hold=SIM.e2Hold??1.2,_stam=SIM.e2Stamina??1.2;
   TUNE_2D.volume=SIM.e2Volume??2.2;TUNE_2D.star=SIM.e2Star??2.25;TUNE_2D.gap=SIM.e2Gap??0.28;
-  const _conv=SIM.e2Conv??1.28,_sfin=SIM.e2StarFin??0.35,_spr=SIM.e2Spread??0.34,_astP=SIM.e2Assist??0.7;
+  const _conv=SIM.e2Conv??1.28,_sfin=SIM.e2StarFin??0.15,_spr=SIM.e2Spread??0.34,_astP=SIM.e2Assist??0.7;
   const comp=opts.comp||'league',neutral=!!opts.neutral,isOut=p=>p.inj>0||(comp==='cup'?p.cupSus>0:p.sus>0);
   const recordShots=!!opts.recordShots,recordReplay=!!opts.recordReplay;
   const crowdAdj=opts.crowdAdj||0;
@@ -142,6 +142,7 @@ function simulate2D(h,a,derby,opts={}){
   for(const P of pl)P.nST=P.players.filter(p=>p._isST).length;
   {const m=pl.map(P=>{const f=P.players.filter(p=>!p._isGK);return f.reduce((s,p)=>s+['sht','pas','drb','def','spd','dec','hld','phy'].reduce((t,k)=>t+(p.raw[k]??50),0)/8*p.oopMul,0)/(f.length||1)});
     pl.forEach((P,i)=>P.off=(m[i]-(m[0]+m[1])/2)*(1-TUNE_2D.gap))}
+  const _mOvr=(pl[0].baseOvr+pl[1].baseOvr)/2,_refShift=clamp(64-_mOvr,0,22),_starRef=clamp(70-_refShift+Math.max(0,_mOvr-64)*0.85,48,84);
   const _mmScale=SIM.matchMomScale;
   const teamMulNow=side=>pl[side].baseTeamMul*(1+mm[side]*_mmScale);
   const eff=(p,k,matchMin)=>{
@@ -221,15 +222,15 @@ function simulate2D(h,a,derby,opts={}){
   const positionAll=(attSide,ax,ay,dt,matchMin)=>{
     const defSide=1-attSide,PA=pl[attSide],stA=STYLE_2D[PA.style]||STYLE_2D.balanced,stD=STYLE_2D[pl[defSide].style]||STYLE_2D.balanced;
     const pullX=(ax-45)*0.34,pullY=(ay-GOAL_Y)*0.22,noW=PA.noWingAtt,spA=stA.space,spD=stD.space;
-    const aAct=PA.active(),dAct=pl[defSide].active(),al=aAct.length,dl=dAct.length;
+    const aAct=PA.active(),dAct=pl[defSide].active(),al=aAct.length,dl=dAct.length;const _dXs=[];for(let _k=0;_k<dl;_k++)_dXs.push(PITCH_W-dAct[_k].x);_dXs.sort((u,v)=>v-u);const _offLim=Math.max(50,Math.max(ax,_dXs.length>1?_dXs[1]:78));
     for(let i=0;i<al;i++){
       const p=aAct[i];let tx,ty;
       if(p._isGK){tx=4.2+(ax>45?(ax-45)*0.09:0);if(tx<3)tx=3;else if(tx>11)tx=11;ty=GOAL_Y+(ay-GOAL_Y)*0.12;if(ty<27)ty=27;else if(ty>38)ty=38}
       else{
-        const fwdPush=p._isST?(ax>45?(noW?6:4):(noW?3:2)):p._isWM?(ax>38?16:8):p._isWA?(ax>40?12:5):p._isCam?(ax>42?9:5):p._isWB?(ax>42?17:8):p._isMid?(ax>46?11:4):0;
+        const _isFB2=p.at==='DL'||p.at==='DR',_sameFlank=(p.by<GOAL_Y&&ay<GOAL_Y+7)||(p.by>GOAL_Y&&ay>GOAL_Y-7);const _fbAtk=PA.style==='attacking'?36:PA.style==='possessive'?32:PA.style==='defensive'?14:27;const _fbSpd=clamp(((p.raw.spd??60)+(p.raw.sta??60)-110)*0.18,-4,7);const _fbPush=(_isFB2||p._isWB)?(ax>38?(_sameFlank?_fbAtk+(noW?7:0)+(p._isWB?5:0)+_fbSpd:10+(p._isWB?6:0)):(p._isWB?10:4)):0;const fwdPush=p._isST?(ax>45?(noW?6:4):(noW?3:2)):p._isWM?(ax>38?16:8):p._isWA?(ax>40?13:6):p._isCam?(ax>42?12:6):(_isFB2||p._isWB)?_fbPush:(p.at==='DM'?(ax>50?6:2):p._isMid?(ax>46?17:6):0);
         const maxX=p._isST?87:89;
-        tx=p.bx+stA.shiftX+pullX*spA+fwdPush+(_jRand()*4-2);if(tx<10)tx=10;else if(tx>maxX)tx=maxX;
-        const cutIn=(p._isWA&&ax>56)?(GOAL_Y-p.by)*0.54:(p._isCam&&ax>58?(GOAL_Y-p.by)*0.26:0);
+        tx=p.bx+stA.shiftX+pullX*spA+fwdPush+(_jRand()*4-2);if(tx<10)tx=10;else if(tx>maxX)tx=maxX;if(!p._isGK&&Math.hypot(p.x-ax,p.y-ay)>3.5&&tx>_offLim+2.5)tx=_offLim+2.5-Math.random()*2.0;
+        const _fbY=(_isFB2||p._isWB)?(_sameFlank&&ax>42?(p.by<GOAL_Y?-3.5:3.5):(GOAL_Y-p.by)*0.18):0;const cutIn=(p._isWA&&ax>56)?(GOAL_Y-p.by)*0.54:(p._isCam&&ax>58?(GOAL_Y-p.by)*0.26:_fbY);
         ty=p.by+pullY*spA+cutIn+(_jRand()*3.5-1.75);if(ty<3.5)ty=3.5;else if(ty>61.5)ty=61.5;
       }
       movePlayerToward(p,tx,ty,dt,matchMin,(p._isWA||p._isCam)?0.24:0.32);
@@ -240,7 +241,7 @@ function simulate2D(h,a,derby,opts={}){
     for(let i=0;i<dl;i++){
       const p=dAct[i];let tx,ty;
       if(p._isGK){tx=3.8+(defBallX>50?(defBallX-50)*0.07:0);if(tx<2.5)tx=2.5;else if(tx>10)tx=10;ty=GOAL_Y+(defBallY-GOAL_Y)*0.12;if(ty<28)ty=28;else if(ty>37)ty=37}
-      else if(p._isDef){tx=dLineTarget+(_jRand()*2.5-1.25);if(tx<8)tx=8;else if(tx>36)tx=36;ty=p.by+dPullY*spD+(_jRand()*3-1.5);if(ty<3.5)ty=3.5;else if(ty>61.5)ty=61.5}
+      else if(p._isDef){const _dFB=p.at==='DL'||p.at==='DR'||p._isWB,_dSame=_dFB&&((p.by<GOAL_Y&&defBallY<GOAL_Y+8)||(p.by>GOAL_Y&&defBallY>GOAL_Y-8));tx=dLineTarget+(_dSame?5:_dFB?1:-1)+(_jRand()*2.5-1.25);if(tx<8)tx=8;else if(tx>42)tx=42;ty=p.by+dPullY*spD*(_dSame?1.45:1.0)+(_jRand()*3-1.5);if(ty<3.5)ty=3.5;else if(ty>61.5)ty=61.5}
       else{tx=p.bx+shD+dPullX*spD+(_jRand()*3.5-1.75);if(tx<16)tx=16;else if(tx>85)tx=85;ty=p.by+dPullY*spD+(_jRand()*3-1.5);if(ty<3.5)ty=3.5;else if(ty>61.5)ty=61.5}
       movePlayerToward(p,tx,ty,dt,matchMin,p._isDef?0.18:0.26);
     }
@@ -325,16 +326,16 @@ function simulate2D(h,a,derby,opts={}){
     const target=pick(boxAtt.length?boxAtt:attL,p=>((Math.max(15,eff(p,'hed',min)*0.72+eff(p,'phy',min)*0.28))/65)**1.9);
     const marker=boxDef[Math.floor(Math.random()*Math.max(1,boxDef.length))]||gk;
     ext.aerials[side]++;ext.aerials[1-side]++;target.st.aerials++;marker.st.aerials++;
-    const attPow=eff(target,'hed',min)*0.6+eff(target,'phy',min)*0.4+(delQ-60)*0.18;
-    const defPow=eff(marker,'hed',min)*0.45+eff(marker,'phy',min)*0.35+eff(marker,'def',min)*0.20+58;
+    const attPow=eff(target,'hed',min)*0.6+eff(target,'phy',min)*0.4+(delQ-(60-_refShift))*0.18;
+    const defPow=eff(marker,'hed',min)*0.45+eff(marker,'phy',min)*0.35+eff(marker,'def',min)*0.20+(58-_refShift);
     if(Math.random()<clamp(attPow/(attPow+defPow),0.11,0.36)){
       target.st.aerialsOk++;ext.aerialsOk[side]++;
       const sx=91+Math.random()*5,sy=27+Math.random()*11;
       const gkEff=eff(gk,'gk',min),hedEff=eff(target,'hed',min);
-      const xg=clamp(0.070*((delQ/68)**1.18)*((hedEff/Math.max(25,gkEff))**1.05),0.010,0.22);
+      const xg=clamp(0.070*((delQ/(68-_refShift))**1.18)*((hedEff/Math.max(25,gkEff))**1.05),0.010,0.22);
       const onTP=clamp(0.24+(hedEff/360),0.20,0.45),onT=Math.random()<onTP;
       const isGoal=onT&&Math.random()<clamp(xg/onTP,0.02,0.75);
-      if(recordReplay){const _wc=wC(side,sx,sy);lastTxt=`CORNER! ${taker.n} -> ${target.n} header (${_wc[0]},${_wc[1]}) ${isGoal?'GOAL!':onT?'saved':'wide'} (xG ${xg.toFixed(2)})`;replay.push({t:tSec,m:min,bx:_wc[0],by:_wc[1],s:side,c:target.n,bv:18,bz:2.4,bm:'corner',txt:lastTxt})}recShot(side,target,sx,sy,xg,isGoal,'header',min,taker,onT,false);
+      if(recordReplay){const _wc=wC(side,sx,sy);lastTxt=`CORNER! ${taker.n} -> ${target.n} header (${_wc[0]},${_wc[1]}) ${isGoal?'GOAL!':onT?'saved':'wide'} (xG ${xg.toFixed(2)})`}recShot(side,target,sx,sy,xg,isGoal,'header',min,taker,onT,false);
       if(isGoal)return kickOff(1-side);
       if(onT){ext.saves[1-side]++;gk.st.saves++;diag.saveCnt++}
       return{side:1-side,carrier:gk,ax:6,ay:GOAL_Y,lastPasser:null,passAge:99};
@@ -355,7 +356,7 @@ function simulate2D(h,a,derby,opts={}){
       const onTP=clamp(0.24+fkQ/330,0.20,0.48),onT=Math.random()<onTP;
       const isGoal=onT&&Math.random()<clamp(xg/onTP,0.01,0.40);
       ball={vx:0,vy:0,speed:24+fkQ*0.10,z:2.2,mode:'shot'};
-      if(recordReplay){const _wf=wC(side,fx,fy);lastTxt=`FREE KICK! ${taker.n} (${_wf[0]},${_wf[1]}) ${isGoal?'GOAL!':onT?'saved':'wide'} (xG ${xg.toFixed(2)})`;replay.push({t:tSec,m:min,bx:_wf[0],by:_wf[1],s:side,c:taker.n,bv:25,bz:2.2,bm:'fk',txt:lastTxt})}recShot(side,taker,fx,fy,xg,isGoal,'fk',min,null,onT,false);
+      if(recordReplay){const _wf=wC(side,fx,fy);lastTxt=`FREE KICK! ${taker.n} (${_wf[0]},${_wf[1]}) ${isGoal?'GOAL!':onT?'saved':'wide'} (xG ${xg.toFixed(2)})`}recShot(side,taker,fx,fy,xg,isGoal,'fk',min,null,onT,false);
       if(isGoal)return kickOff(1-side);
       if(onT){ext.saves[1-side]++;gk.st.saves++;diag.saveCnt++;if(Math.random()<0.34)return takeCorner(side,min)}
       return{side:1-side,carrier:gk,ax:6,ay:GOAL_Y,lastPasser:null,passAge:99};
@@ -373,7 +374,7 @@ function simulate2D(h,a,derby,opts={}){
     const gEff=eff(gk,'gk',min)*0.75+eff(gk,'dec',min)*0.25;
     const gp=clamp(0.76+(tEff-gEff)*0.0035,0.58,0.90);
     const isGoal=Math.random()<gp,onT=isGoal||Math.random()<0.70;
-    if(recordReplay){const _wp=wC(side,89,GOAL_Y);lastTxt=`PENALTY! ${taker.n} (${_wp[0]},${_wp[1]}) ${isGoal?'GOAL!':onT?'saved':'missed'}`;replay.push({t:tSec,m:min,bx:_wp[0],by:_wp[1],s:side,c:taker.n,bv:30,bz:1.2,bm:'penalty',txt:lastTxt})}recShot(side,taker,89,GOAL_Y,gp,isGoal,'penalty',min,null,onT,false);
+    if(recordReplay){const _wp=wC(side,89,GOAL_Y);lastTxt=`PENALTY! ${taker.n} (${_wp[0]},${_wp[1]}) ${isGoal?'GOAL!':onT?'saved':'missed'}`}recShot(side,taker,89,GOAL_Y,gp,isGoal,'penalty',min,null,onT,false);
     if(isGoal)return kickOff(1-side);
     if(onT){ext.saves[1-side]++;gk.st.saves++;diag.saveCnt++}
     return{side:1-side,carrier:gk,ax:6,ay:GOAL_Y,lastPasser:null,passAge:99};
@@ -500,26 +501,26 @@ function simulate2D(h,a,derby,opts={}){
       const decEff=eff(carrier,'dec',matchMin),shtEff=eff(carrier,'sht',matchMin),pasEff=eff(carrier,'pas',matchMin);
       const drbEff=eff(carrier,'drb',matchMin);
       const drbPosMul=(carrier.at==='DM'||carrier.sec==='DEF')?0.65:((carrier.at==='AML'||carrier.at==='AMR'||carrier.at==='AMC')?1.25:1.0);
-      let wPass=86*(stA.risk<1?1.06:1.0),wDrib=7.0*(stA.risk>1?1.12:0.96)*drbPosMul*(0.45+Math.max(0,drbEff-35)/50),wCross=0,wShoot=0;
+      let wPass=86*(stA.risk<1?1.06:1.0),wDrib=7.0*(stA.risk>1?1.12:0.96)*drbPosMul*(0.45+Math.max(0,drbEff-(35-_refShift))/50),wCross=0,wShoot=0;
       if(carrier.at==='GK'){wPass=96;wDrib=0;wCross=0;wShoot=0}
       else{
         const pgC=posGroup2D(carrier.at);
         const _ts=TUNE_2D.shot;
-        const posShotMul=(pgC==='ST'?_ts.ST:(carrier._isCam?_ts.AMC:(carrier._isWM?_ts.WIDE_MID:(pgC==='WING'?_ts.WIDE_AM:(pgC==='MID'?_ts.MID:_ts.DEF)))))*clamp(Math.pow(qShot2D(carrier)/(P.refS||65),TUNE_2D.shotSkill),0.55,1.55)*Math.pow(star2D(carrier),0.6)*(carrier._isST&&P.nST===1?0.74:1)*TUNE_2D.volume/(1+_spr*Math.max(0,carrier.st.shots-matchMin/40));
-        if(isWideFinal){wCross=24.5*stA.cross*(0.75+pasEff/160);wDrib*=1.25;wPass*=0.78}
+        const posShotMul=(pgC==='ST'?_ts.ST:(carrier._isCam?_ts.AMC:(carrier._isWM?_ts.WIDE_MID:(pgC==='WING'?_ts.WIDE_AM:(pgC==='MID'?_ts.MID:_ts.DEF)))))*clamp(Math.pow(qShot2D(carrier)/(P.refS||65),TUNE_2D.shotSkill),0.55,1.55)*Math.pow(star2D(carrier,_starRef),0.6)*(carrier._isST&&P.nST===1?0.74:1)*TUNE_2D.volume/(1+_spr*Math.max(0,carrier.st.shots-matchMin/40));
+        const _isFB=carrier.at==='DL'||carrier.at==='DR'||carrier.at==='WBL'||carrier.at==='WBR';if(isWideFinal){wCross=(_isFB?10.5:18.0)*stA.cross*(0.75+(pasEff+_refShift)/160);wDrib*=1.25;wPass*=0.78}else if(_isFB&&ax>52&&(ay<18||ay>47)){wCross=5.0*stA.cross*(0.75+(pasEff+_refShift)/160);wPass*=0.92}
         if(isBox){
           wShoot=(defDist>5.5?7.6:4.8)*posShotMul*stA.shot*lateOpen*1.10;
           wPass*=defDist<4.5?1.35:0.94;wDrib*=0.52;
         }else if(isCentralShot&&distGoal<24){
           wShoot=4.9*posShotMul*stA.shot*lateOpen*1.09*(0.85+decEff/350);
         }else if(isCentralShot&&distGoal<31){
-          wShoot=1.45*posShotMul*stA.shot*lateOpen*(shtEff/140)*(decEff<55?1.25:0.95);
+          wShoot=1.45*posShotMul*stA.shot*lateOpen*((shtEff+_refShift)/140)*((decEff+_refShift)<55?1.25:0.95);
         }
       }
-      const totW=wPass+wDrib+wCross+wShoot;
+      if(ax>82&&distGoal<16&&defDist>7.5&&!carrier._isGK){wShoot*=1.65;wPass*=0.62;wCross*=0.62}const totW=wPass+wDrib+wCross+wShoot;
       const roll=Math.random()*totW;
       let dt=4.2+Math.random()*2.6,skipFoul=false;
-      const _rx=recordReplay?(side===0?ax:PITCH_W-ax):0,_ry=recordReplay?(side===0?ay:PITCH_H-ay):0,_rs=side,_rc=carrier.n;
+      const _rx=recordReplay?(side===0?ax:PITCH_W-ax):0,_ry=recordReplay?(side===0?ay:PITCH_H-ay):0,_rs=side,_rc=carrier.n;let _psPre=null;if(recordReplay){if(!replay._meta)replay._meta={};_psPre=[];for(let _si=0;_si<2;_si++){const _al=pl[_si].active();for(let _pi=0;_pi<_al.length;_pi++){const _p=_al[_pi];if(!replay._meta[_p.id])replay._meta[_p.id]=[_si,_p._isGK?1:0,_p.at,String(_p.n||'').trim().split(/\s+/).pop().slice(0,10)];const _isC=(_p===carrier);_psPre.push(_p.id,+(_isC?_rx:(_si===0?_p.x:PITCH_W-_p.x)).toFixed(1),+(_isC?_ry:(_si===0?_p.y:PITCH_H-_p.y)).toFixed(1));}}}
       if(roll<wShoot){
         skipFoul=true;
         const gk=pickGK(opp),gkEff=eff(gk,'gk',matchMin);
@@ -530,14 +531,14 @@ function simulate2D(h,a,derby,opts={}){
         const closePress=defDist<3.5?0.78:(defDist>8&&distGoal<16?1.10:1.0);
         const asst=(state.lastPasser&&state.lastPasser!==carrier&&state.passAge<=2&&Math.random()<_astP*(state.lastPasser._isST?_stA2:state.lastPasser._isCam?_amcA:1))?state.lastPasser:null;
         const asstQ=asst?(0.65*eff(asst,'pas',matchMin)+0.35*eff(asst,'dec',matchMin)):65;
-        const asstMul=asst?clamp((asstQ/65)**0.45,0.84,1.20):1.0;
+        const asstMul=asst?clamp((asstQ/(65-_refShift))**0.45,0.84,1.20):1.0;
         const baseXg=0.75*Math.exp(-distGoal*0.080)*closePress*lateXg*homeXgMul*asstMul;
         const spdEdge=nd?clamp((eff(carrier,'spd',matchMin)-eff(nd.p,'spd',matchMin))*0.008,-0.06,0.14):0.05;
         const blkP=nd?clamp((nd.d<3.5?0.48:nd.d<6.0?0.32:nd.d<9.0?0.20:0.10)*(0.7+eff(nd.p,'def',matchMin)/165)*(1-spdEdge*0.8),0.06,0.54):0.06;
         const blocked=Math.random()<blkP;
         const sRat=((0.60*shtEff+0.22*decEff+0.10*eff(carrier,'hld',matchMin)+0.08*eff(carrier,'spd',matchMin))/Math.max(20,0.74*gkEff+0.16*eff(gk,'dec',matchMin)+0.10*eff(gk,'phy',matchMin)));
-        const rawXg=clamp(baseXg*angleF*(sRat**TUNE_2D.finish)*Math.pow(star2D(carrier),_sfin)*_conv,0.010,0.64);
-        const onTP=clamp(0.24+(shtEff/280),0.22,0.56);
+        const rawXg=clamp(baseXg*angleF*(sRat**TUNE_2D.finish)*Math.pow(star2D(carrier,_starRef),_sfin)*_conv,0.010,0.64);
+        const onTP=clamp(0.24+((shtEff+_refShift)/280),0.22,0.56);
         if(rawXg>onTP*0.98)diag.xgClip++;
         const effRaw=Math.min(rawXg,onTP*0.98);
         const xg=clamp(effRaw*(1-blkP),0.008,0.78);
@@ -584,16 +585,16 @@ function simulate2D(h,a,derby,opts={}){
           if(recordReplay)lastTxt=`GK ${gk.n} claimed ${carrier.n}'s cross`;state={side:opp,carrier:gk,ax:6,ay:GOAL_Y,lastPasser:null,passAge:99};dt=7;
         }else if(tgt){
           ext.aerials[side]++;ext.aerials[opp]++;diag.aerAtt++;tgt.st.aerials++;marker.st.aerials++;
-          const aP=eff(tgt,'hed',matchMin)*0.72+eff(tgt,'phy',matchMin)*0.28+(crossQ-62)*0.55;
-          const dP=eff(marker,'hed',matchMin)*0.45+eff(marker,'phy',matchMin)*0.30+eff(marker,'def',matchMin)*0.25+76;
+          const aP=eff(tgt,'hed',matchMin)*0.72+eff(tgt,'phy',matchMin)*0.28+(crossQ-(62-_refShift))*0.55;
+          const dP=eff(marker,'hed',matchMin)*0.45+eff(marker,'phy',matchMin)*0.30+eff(marker,'def',matchMin)*0.25+(76-_refShift);
           if(Math.random()<clamp(aP/(aP+dP),0.10,0.35)){
             ext.aerialsOk[side]++;tgt.st.aerialsOk++;diag.aerOk++;ext.crossesOk[side]++;diag.crOk++;
             const sx=88+Math.random()*7,sy=26+Math.random()*13;
             const sRat=eff(tgt,'hed',matchMin)/Math.max(25,eff(gk,'gk',matchMin));
-            const xg=clamp(0.066*(sRat**1.05)*((crossQ/68)**1.20),0.009,0.19);
+            const xg=clamp(0.066*(sRat**1.05)*((crossQ/(68-_refShift))**1.20),0.009,0.19);
             const onTP=clamp(0.24+(eff(tgt,'hed',matchMin)/360),0.20,0.45),onT=Math.random()<onTP;
             const isGoal=onT&&Math.random()<clamp(xg/onTP,0.02,0.74);
-            if(recordReplay){const _wh=wC(side,sx,sy);lastTxt=`CROSS! ${carrier.n} -> ${tgt.n} header (${_wh[0]},${_wh[1]}) ${isGoal?'GOAL!':onT?'saved':'wide'} (xG ${xg.toFixed(2)})`;replay.push({t:tSec,m:matchMin,bx:_wh[0],by:_wh[1],s:side,c:tgt.n,bv:19,bz:2.1,bm:'header',txt:lastTxt})}recShot(side,tgt,sx,sy,xg,isGoal,'header',matchMin,carrier,onT,false);
+            if(recordReplay){const _wh=wC(side,sx,sy);lastTxt=`CROSS! ${carrier.n} -> ${tgt.n} header (${_wh[0]},${_wh[1]}) ${isGoal?'GOAL!':onT?'saved':'wide'} (xG ${xg.toFixed(2)})`}recShot(side,tgt,sx,sy,xg,isGoal,'header',matchMin,carrier,onT,false);
             if(isGoal){state=kickOff(opp);dt=12}
             else if(onT){ext.saves[opp]++;gk.st.saves++;diag.saveCnt++;state=Math.random()<0.34?takeCorner(side,matchMin):{side:opp,carrier:gk,ax:6,ay:GOAL_Y,lastPasser:null,passAge:99};dt=8}
             else{state={side:opp,carrier:gk,ax:6,ay:GOAL_Y,lastPasser:null,passAge:99};dt=9}
@@ -604,18 +605,18 @@ function simulate2D(h,a,derby,opts={}){
         }
       }else if(roll<wShoot+wCross+wDrib){
         const nx=clamp(ax+(isWideFinal?6:8)+Math.random()*5,6,92);
-        const ny=clamp(isWideFinal?(ay+(GOAL_Y-ay)*0.30):(ay+(Math.random()*12-6)),4,61);
+        const ny=clamp(isWideFinal?(ay+(GOAL_Y-ay)*0.15):(ay+(Math.random()*12-6)),4,61);
         if(nd&&nd.d<8.0){
           ext.dribbles[side]++;carrier.st.dribbles++;diag.drbAtt++;
-          const aD=eff(carrier,'drb',matchMin)*0.50+eff(carrier,'spd',matchMin)*0.35+eff(carrier,'hld',matchMin)*0.15+(eff(carrier,'hld',matchMin)-65)*0.35*_hold;
+          const aD=eff(carrier,'drb',matchMin)*0.50+eff(carrier,'spd',matchMin)*0.35+eff(carrier,'hld',matchMin)*0.15+(eff(carrier,'hld',matchMin)-(65-_refShift))*0.35*_hold;
           const dD=eff(nd.p,'def',matchMin)*0.45+eff(nd.p,'spd',matchMin)*0.30+eff(nd.p,'phy',matchMin)*0.25;
           const boxFoulMul=isBox?0.11*_pen:1.0;
-          const foulP=((SIM.foulBase??24.5)/950)*stD.foul*(derby==='big'?1.28:derby==='small'?1.14:1.0)*1.68*boxFoulMul;
+          const foulP=((SIM.foulBase??24.5)/950)*stD.foul*(derby==='big'?1.12:derby==='small'?1.07:1.0)*1.68*boxFoulMul;
           if(Math.random()<foulP){
             fouls[opp]++;
             const alreadyB=O.cards.some(c=>c.id===nd.p.id);
             const yRate=((SIM.foulYellowRate??16.5)/100)*(derby==='big'?1.18:derby==='small'?1.08:1.0)*(alreadyB?yel2Mult:1.0);
-            const rRate=((SIM.foulRedRate??0.18)/100)*(derby==='big'?1.8:derby==='small'?1.3:1.0)*1.35;
+            const rRate=((SIM.foulRedRate??0.18)/100)*(derby==='big'?1.30:derby==='small'?1.15:1.0)*1.35;
             if(Math.random()<rRate)issueCard(O,nd.p,matchMin,true);
             else if(Math.random()<yRate)issueCard(O,nd.p,matchMin,false);
             skipFoul=true;state=isBox?takePenalty(side,matchMin):takeFreeKick(side,ax,ay,matchMin);dt=10;
@@ -646,9 +647,9 @@ function simulate2D(h,a,derby,opts={}){
             let roleBoost=1.0;
             if(ax>50){
               roleBoost=pg===0?_tf.ST*(P.nST===1?0.78:1):p._isCam?_tf.AMC:pg===1?_tf.WIDE:pg===2?_tf.MID:1.0;
-              if(pg<3)roleBoost*=clamp(Math.pow(qAtt2D(p)/(P.refA||65),TUNE_2D.feedSkill),0.55,1.70)*star2D(p)/(1+_spr*0.6*Math.max(0,p.st.shots-matchMin/40));
+              if(pg<3)roleBoost*=clamp(Math.pow(qAtt2D(p)/(P.refA||65),TUNE_2D.feedSkill),0.55,1.70)*star2D(p,_starRef)/(1+_spr*0.6*Math.max(0,p.st.shots-matchMin/40));
             }
-            w=fwd*safe*lane*op*roleBoost*(p._isGK?0.18:1);if(w<0.05)w=0.05;
+            if(ax>42&&(p.at==='DL'||p.at==='DR'||p._isWB)&&p.x>42)roleBoost*=1.65;w=fwd*safe*lane*op*roleBoost*(p._isGK?0.18:1);if(w<0.05)w=0.05;
           }
           _matesBuf[_mc]=p;_pwBuf[_mc]=w;_wSum+=w;_mc++;
         }
@@ -670,8 +671,9 @@ function simulate2D(h,a,derby,opts={}){
         const dist=_hy(rec.x-ax,rec.y-ay);
         diag.passDist[dist<18?0:dist<32?1:2]++;diag.passZAtt[_zi]++;
         let closeInt=null,closeDist=999;
-        const isLofted=dist>26;
-        const bSpd=isLofted?(12.5+eff(carrier,'pas',matchMin)*0.06):(15.5+eff(carrier,'pas',matchMin)*0.09);
+        const _sw=Math.abs(rec.y-ay)>26&&dist>22,_drivMax=26+clamp((eff(carrier,'pas',matchMin)-(60-_refShift))*0.20,0,6.5);
+        const isLofted=_sw||dist>_drivMax;
+        const bSpd=isLofted?(10.0+eff(carrier,'pas',matchMin)*0.12):(11.0+eff(carrier,'pas',matchMin)*0.16);
         const bZ=isLofted?clamp(1.6+(dist-26)*0.11,1.6,4.8):0;
         const bVx=dist>0.1?((rec.x-ax)/dist)*bSpd:0,bVy=dist>0.1?((rec.y-ay)/dist)*bSpd:0;
         ball={vx:bVx,vy:bVy,speed:bSpd,z:bZ,mode:isLofted?'lofted':'ground'};
@@ -684,7 +686,7 @@ function simulate2D(h,a,derby,opts={}){
           if(d2<_cd2){_cd2=d2;closeInt=_defP[i]}
         }
         closeDist=closeInt?Math.sqrt(_cd2):999;
-        const pressPen=nd&&nd.d<4.0?clamp(6-(eff(carrier,'hld',matchMin)-65)*0.3*_hold,0,14):0;
+        const pressPen=nd&&nd.d<4.0?clamp(6-(eff(carrier,'hld',matchMin)-(65-_refShift))*0.3*_hold,0,14):0;
         const pQ=eff(carrier,'pas',matchMin)*0.55+eff(carrier,'dec',matchMin)*0.25+eff(carrier,'hld',matchMin)*0.20-Math.max(0,dist-20)*0.42-pressPen;
         let intProb=0.045+Math.max(0,dist-26)*0.007;
         if(closeInt&&closeDist<5.8){
@@ -692,9 +694,9 @@ function simulate2D(h,a,derby,opts={}){
           intProb+=clamp((5.8-closeDist)/20,0.02,0.22)*(iQ/Math.max(30,pQ+20));
         }
         const zMul=_zi===0?0.72:_zi===1?1.28:1.72;
-        intProb=clamp(intProb*zMul*(1+(65-pQ)*0.011),0.020,0.52);
+        const _defInt=nd?clamp(1+(eff(nd.p,'def',matchMin)-(65-_refShift))*0.006,0.75,1.25):1;intProb=clamp(intProb*zMul*(1+(65-_refShift-pQ)*0.011)*_defInt,0.020,0.52);
         if(Math.random()<intProb){
-          const interceptor=closeInt||nd?.p||pickGK(opp);
+          const interceptor=(closeInt&&closeDist<9.5)?closeInt:(nd?.p||pickGK(opp));
           if(closeInt&&closeDist<3.6&&Math.random()<0.50){ext.interceptions[opp]++;interceptor.st.interceptions++}
           if(recordReplay){const _wi=wC(opp,interceptor.x,interceptor.y);lastTxt=`${interceptor.n} intercepted ${carrier.n}'s pass (${_wi[0]},${_wi[1]})`}
           ball={vx:0,vy:0,speed:4,z:0,mode:'carry'};
@@ -707,20 +709,20 @@ function simulate2D(h,a,derby,opts={}){
       if(!isET&&!skipFoul){
         const boxFoulMul=isBox?0.095*_pen:1.0;
         const fBase=(SIM.foulBase??24.5)/950*dt*0.19*boxFoulMul;
-        if(Math.random()<fBase*stD.foul*(derby==='big'?1.25:derby==='small'?1.12:1.0)&&defL.length>1){
+        if(Math.random()<fBase*stD.foul*(derby==='big'?1.10:derby==='small'?1.06:1.0)&&defL.length>1){
           const fouler=pickFouler(defL,O);
           if(fouler){if(recordReplay){const _wf=wC(side,ax,ay);lastTxt=`FOUL by ${fouler.n} (${_wf[0]},${_wf[1]})`}
             fouls[opp]++;
             const alreadyB=O.cards.some(c=>c.id===fouler.id);
             const yRate=((SIM.foulYellowRate??16.5)/100)*(derby==='big'?1.18:derby==='small'?1.08:1.0)*(alreadyB?yel2Mult:1.0);
-            const rRate=((SIM.foulRedRate??0.18)/100)*(derby==='big'?1.8:derby==='small'?1.3:1.0)*1.35;
+            const rRate=((SIM.foulRedRate??0.18)/100)*(derby==='big'?1.30:derby==='small'?1.15:1.0)*1.35;
             if(Math.random()<rRate)issueCard(O,fouler,matchMin,true);
             else if(Math.random()<yRate)issueCard(O,fouler,matchMin,false);
             state=isBox?takePenalty(side,matchMin):takeFreeKick(side,ax,ay,matchMin);dt=9;
           }
         }
       }
-      if(recordReplay)replay.push({t:tSec,m:matchMin,bx:+_rx.toFixed(1),by:+_ry.toFixed(1),s:_rs,c:_rc,bv:+ball.speed.toFixed(1),bz:+ball.z.toFixed(1),bm:ball.mode,txt:lastTxt||_rc});
+      if(recordReplay){const _tx=lastTxt||_rc;let _ex=(state.side===0?state.ax:PITCH_W-state.ax),_ey=(state.side===0?state.ay:PITCH_H-state.ay),_es=state.side;if(_tx.includes('GOAL!')){_ex=_rs===0?99.5:0.5;_ey=clamp(_ry,29.5,35.5);_es=_rs}else if(/shot.*(saved|wide)|CROSS!.*(saved|wide)/.test(_tx)){_ex=_rs===0?96.2:3.8;_ey=clamp(32.5+(_ry-32.5)*0.18,26,39)}replay.push({t:tSec,dt:+Math.max(1.0,Math.min(14,dt)).toFixed(2),m:matchMin,bx:+_rx.toFixed(1),by:+_ry.toFixed(1),ex:+_ex.toFixed(1),ey:+_ey.toFixed(1),s:_rs,es:_es,c:_rc,bv:+ball.speed.toFixed(1),bz:+ball.z.toFixed(1),bm:ball.mode,txt:_tx,ps:_psPre});}
       lastDt=dt;tSec+=dt;
     }
   };
@@ -779,12 +781,13 @@ function simulate2D(h,a,derby,opts={}){
   });
   for(let si=0;si<2;si++){const fn=pl[si].T.form||'4-4-2',cur=diag.formStats[fn]||(diag.formStats[fn]={m:0,gf:0,ga:0});cur.m++;cur.gf+=g[si];cur.ga+=g[1-si]}
   const motm=computeMatchRatings(pl.map((P,si)=>({side:si,entries:played[si].entries})),g,s,ev,endMin,penSO);
-  return{home_goals:g[0],away_goals:g[1],events:ev,stats:s,statsBase:s,pen:[{},{}],derby,et,penSO,played,timeline,motm,extStats:ext,shotMap,diag,replay:recordReplay?replay:null};
+  return{home_goals:g[0],away_goals:g[1],events:ev,stats:s,statsBase:s,pen:[{},{}],derby,et,penSO,played,timeline,motm,extStats:ext,shotMap,diag,replay:recordReplay?(replay._ev=ev,replay._g=[g[0],g[1]],replay._s=s,replay._ext=ext,replay):null};
 }
 const _EXT2D_KEYS=['shots','sot','passes','passesOk','crosses','dribbles','tackles','interceptions','aerials','aerialsOk','corners','freeKicks','pens','offsides','blocks','saves'];
 function packP2D(played){if(!played||played.length!==2)return null;return played.map(sd=>(sd.entries||[]).map(e=>{const q=e.st2d||{};return[e.src?e.src.n:'Youth',e.at||'',e.mins||0,+(e.pts||0).toFixed(1),q.shots||0,q.sot||0,+(q.xg||0).toFixed(2),q.passes||0,q.passesOk||0,q.crosses||0,q.dribbles||0,q.dribblesOk||0,q.tackles||0,q.interceptions||0,q.aerials||0,q.aerialsOk||0,q.blocks||0,q.saves||0]}))}
 function packExt2D(ex){if(!ex)return null;const out=[];for(const s of[0,1])for(const k of _EXT2D_KEYS)out.push(ex[k]?ex[k][s]:0);return out}
 function runMatchSim(h,a,derby,opts={}){
+  if(opts.recordReplay&&SIM.matchEngine!=='classic'&&SIM.matchEngine!=='old2d'&&typeof simulateCM2D==='function')return simulateCM2D(h,a,derby,opts);
   const use2D=(SIM.matchEngine!=='classic')&&(typeof simulate2D==='function');
   return use2D?simulate2D(h,a,derby,opts):simulate(h,a,derby,opts);
 }

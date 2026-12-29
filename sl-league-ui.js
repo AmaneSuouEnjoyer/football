@@ -744,12 +744,12 @@ $('start').onclick=async()=>{
 };
 
 /* 2D engine settings */
-SIM_FIELDS.push(['e2Volume','2D shot volume',0.5,3,0.05,'Higher = more shots and goals']);SIM_DEF.e2Volume=2.05;if(SIM.e2Volume===undefined)SIM.e2Volume=2.05;
-SIM_FIELDS.push(['e2Conv','2D conversion',0.5,1.6,0.02,'Higher = more goals from the same shots']);SIM_DEF.e2Conv=1.15;if(SIM.e2Conv===undefined)SIM.e2Conv=1.15;
+SIM_FIELDS.push(['e2Volume','2D shot volume',0.5,5,0.05,'Higher = more shots and goals']);SIM_DEF.e2Volume=3.85;if(SIM.e2Volume===undefined)SIM.e2Volume=3.85;
+SIM_FIELDS.push(['e2Conv','2D conversion',0.5,1.6,0.02,'Higher = more goals from the same shots']);SIM_DEF.e2Conv=1.36;if(SIM.e2Conv===undefined)SIM.e2Conv=1.36;
 SIM_FIELDS.push(['e2Star','2D star power',0,6,0.25,'How much attacking stats decide who gets the ball and shoots']);SIM_DEF.e2Star=1.75;if(SIM.e2Star===undefined)SIM.e2Star=1.75;
 SIM_FIELDS.push(['e2StarFin','2D star finishing',0,1.5,0.05,'How much attacking stats help finishing']);SIM_DEF.e2StarFin=0.35;if(SIM.e2StarFin===undefined)SIM.e2StarFin=0.35;
 SIM_FIELDS.push(['e2Spread','2D goal sharing',0,0.6,0.02,'Higher = a player who already shot today shoots less']);SIM_DEF.e2Spread=0.6;if(SIM.e2Spread===undefined)SIM.e2Spread=0.6;
-SIM_FIELDS.push(['e2Gap','2D club strength gap',0.1,1,0.02,'Lower = closer league']);SIM_DEF.e2Gap=0.1;if(SIM.e2Gap===undefined)SIM.e2Gap=0.1;
+SIM_FIELDS.push(['e2Gap','2D club strength gap',0.1,1,0.02,'Lower = closer league']);SIM_DEF.e2Gap=0.14;if(SIM.e2Gap===undefined)SIM.e2Gap=0.14;
 SIM_FIELDS.push(['e2Assist','2D assist credit',0,1,0.05,'Share of final passes counted as assists']);SIM_DEF.e2Assist=0.92;if(SIM.e2Assist===undefined)SIM.e2Assist=0.92;
 SIM_FIELDS.push(['e2StShot','2D striker shooting',0.2,1.5,0.02,'How often strikers shoot']);SIM_DEF.e2StShot=0.48;if(SIM.e2StShot===undefined)SIM.e2StShot=0.48;
 SIM_FIELDS.push(['e2StFeed','2D passes to strikers',0.2,1.5,0.02,'How often strikers get the ball']);SIM_DEF.e2StFeed=0.62;if(SIM.e2StFeed===undefined)SIM.e2StFeed=0.62;

@@ -308,7 +308,7 @@ function stopRep(){if(window._repRaf){cancelAnimationFrame(window._repRaf);windo
 function mountReplayViewer(rep,H,A){
   stopRep();
   const det=document.getElementById('repWrap'),cvs=document.getElementById('repCvs'),sc=document.getElementById('repScr'),pb=document.getElementById('repPlay'),sp=document.getElementById('repSpd'),info=document.getElementById('repInfo'),log=document.getElementById('repLog');
-  if(!det||!cvs||!rep||!rep.length)return;
+  if(!det||!cvs||!rep||!rep.length)return;if(rep._isCMTape){if(pb){pb.textContent='▶ Watch 2D Match';pb.onclick=()=>{if(typeof openLiveCMOverlay==='function')openLiveCMOverlay(rep,H,A,window._activeMpd)}}const _b=pb&&pb.parentElement;if(_b){let _c=document.getElementById('repLiveCM');if(!_c){_c=document.createElement('button');_c.id='repLiveCM';_c.type='button';_c.className='chip';_c.style.marginLeft='3px';_b.appendChild(_c)}_c.textContent='▶ CM 2D (Exact)';_c.onclick=()=>{if(typeof openLiveCMOverlay==='function')openLiveCMOverlay(rep,H,A,window._activeMpd)}}if(sc)sc.style.display='none';if(sp)sp.style.display='none';if(info)info.textContent=`CM 2D Exact Match Tape (${rep.length} frames @ ${rep.hz||4} Hz) — click ▶ Watch 2D Match!`;const _x=cvs.getContext('2d');_x.fillStyle='#1b2a24';_x.fillRect(0,0,cvs.width,cvs.height);_x.fillStyle='#e5e7eb';_x.font='600 18px system-ui';_x.textAlign='center';_x.fillText('Click ▶ Watch 2D Match to launch CM 2D Viewer',cvs.width/2,cvs.height/2);cvs.style.cursor='pointer';cvs.onclick=()=>{if(typeof openLiveCMOverlay==='function')openLiveCMOverlay(rep,H,A,window._activeMpd)};return;}
   if(cvs.width<920){cvs.width=960;cvs.height=624;cvs.style.width='100%';cvs.style.height='auto'}
   const ctx=cvs.getContext('2d'),W=cvs.width,Hgt=cvs.height,padX=30,padY=28,pW=W-padX*2,pH=Hgt-padY*2;
   const sx=x=>padX+x/100*pW,sy=y=>padY+y/65*pH,sr=r=>r/100*pW;
@@ -1173,7 +1173,7 @@ function openLiveCMOverlay(rep,H,A,mpd){
       #cmLiveOvl .cmtbl th.l,#cmLiveOvl .cmtbl td.l{text-align:left}
     </style>
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;width:100%;max-width:1360px">
-      <button id="cmPlay">Pause</button>
+      <button id="cmPlay">Pause</button><button id="cmSkip">Skip Intro</button>
       <select id="cmSpd"><option value="1">1x (IRL)</option><option value="2">2x</option><option value="4" selected>4x</option><option value="8">8x</option><option value="16">16x</option><option value="32">32x</option></select>
       <input type="range" id="cmScr" min="0" max="${n-1}" value="0" style="width:200px">
       <button id="cmFeet" class="act">Feet: ON</button>
@@ -1188,7 +1188,7 @@ function openLiveCMOverlay(rep,H,A,mpd){
       <div style="flex:1 1 680px;max-width:980px;display:flex;flex-direction:column;gap:6px">
         <canvas id="cmCvs" width="1020" height="663" style="width:100%;height:auto;border-radius:6px;background:#213813;box-shadow:0 8px 28px rgba(0,0,0,.55)"></canvas>
         <div id="cmLog" style="background:#101a16;border:1px solid #263f35;border-radius:6px;padding:6px 10px;height:110px;overflow-y:auto;font:500 12px/1.4 system-ui,sans-serif;color:#cbd5e1"></div>
-        <div style="font-size:11px;color:#4ade80;text-align:center">5 Hz Spatial CM 03/04 Engine Tape (${n} real slices · Final: ${offG[0]}-${offG[1]}). Single source of truth — 100% identical to Match Report &amp; League Table.</div>
+        <div style="font-size:11px;color:#4ade80;text-align:center">${rep.hz||4} Hz Exact CM 03/04 Tape (Single Engine) (${n} real slices · Final: ${offG[0]}-${offG[1]}). Single source of truth — 100% identical to Match Report &amp; League Table.</div>
       </div>
       <div id="cmPan" style="flex:0 0 460px;max-width:100%;background:#111c17;border:1px solid #2d493d;border-radius:8px;padding:8px;display:none;flex-direction:column;gap:6px;max-height:740px">
         <div style="display:flex;gap:5px;align-items:center">
@@ -1200,12 +1200,12 @@ function openLiveCMOverlay(rep,H,A,mpd){
         <div id="cmPBody" style="overflow:auto;max-height:660px"></div>
       </div>
     </div>`;
-  document.body.appendChild(ovl);
+  document.body.appendChild(ovl);{const _sk=ovl.querySelector('#cmSkip');if(_sk)_sk.onclick=()=>{inIntro=false;introT=6.0;_sk.style.display='none'};}
   const cvs=ovl.querySelector('#cmCvs'),ctx=cvs.getContext('2d');
   const W=cvs.width,Hgt=cvs.height,PX=32,PY=30,PW=W-PX*2,PH=Hgt-PY*2,PW_M=100,PH_M=65,GY=32.5,G_TOP=28.84,G_BOT=36.16;
   const sx=x=>PX+x/PW_M*PW,sy=y=>PY+y/PH_M*PH,sr=r=>r/PW_M*PW;
   const angMem=new Float32Array(22);
-  let fIdx=0,lastTs=0,speed=4,playing=true,showFeet=true,showNames=0,statsOpen=false,statsTab='H',sortCol=7,sortDir=-1,lastEvCnt=-1,alive=true,rafId=null;
+  let fIdx=0,lastTs=0,speed=4,playing=true,showFeet=true,showNames=0,statsOpen=false,statsTab='H',sortCol=7,sortDir=-1,lastEvCnt=-1,alive=true,rafId=null,inIntro=true,introT=0;
   const baseMeta=rep.meta||{},mCache={};for(let k=0;k<22;k++)if(baseMeta[k])mCache[k]=baseMeta[k].slice();
   let lastSubF=-1;
   const syncMeta=f=>{
@@ -1233,6 +1233,20 @@ function openLiveCMOverlay(rep,H,A,mpd){
     ctx.textAlign='right';ctx.fillStyle=kits[half2?0:1][0];ctx.fillText(`◂ ${String(rNm).slice(0,16)}`,W-PX-2,14);
   };
   const dOff=(x,y,l)=>{const cx=sx(x),cy=sy(y);ctx.fillStyle='#6b1d35';ctx.beginPath();ctx.arc(cx,cy,7.5,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.4;ctx.stroke();ctx.fillStyle='#fff';ctx.font='800 8px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(l,cx,cy+0.5)};
+  const drawCeremony=ct=>{
+    drawPitch(false);const walk=ct>3.8?cl((ct-3.8)/2.2,0,1):0,eW=walk*walk*(3-2*walk),mNow=syncMeta(0),pR=10.5;
+    for(let k=0;k<22;k++){const o=k*2,fx=frames[o]/10,fy=frames[o+1]/10,sd=k<11?0:1,idx=k%11;
+      const lx=sd===0?47.2:52.8,ly=16+idx*3.25,x=lr(lx,fx,eW),y=lr(ly,fy,eW),cx=sx(x),cy=sy(y),m=mNow[k]||[sd,0,k+1,'',''],c1=kits[sd][0],c2=kits[sd][1],isGK=m[1]===1;
+      if(walk<0.1){ctx.strokeStyle=`rgba(250,204,21,${0.18+0.12*Math.sin(ct*4)})`;ctx.lineWidth=2;ctx.beginPath();ctx.arc(cx,cy,pR+3.5,0,Math.PI*2);ctx.stroke()}
+      ctx.fillStyle='rgba(0,0,0,0.34)';ctx.beginPath();ctx.ellipse(cx+1.2,cy+2.6,pR*0.95,pR*0.55,0,0,Math.PI*2);ctx.fill();
+      ctx.save();ctx.beginPath();ctx.arc(cx,cy,pR,0,Math.PI*2);ctx.clip();if(isGK){ctx.fillStyle=gkCols[sd];ctx.fillRect(cx-pR,cy-pR,pR*2,pR*2);ctx.fillStyle=c1;ctx.fillRect(cx-pR,cy+pR*0.32,pR*2,pR*0.68)}else{ctx.fillStyle=c1;ctx.fillRect(cx-pR,cy-pR,pR*2,pR*2);ctx.fillStyle=c2;ctx.fillRect(cx-pR+2.5,cy-pR,4.4,pR*2);ctx.fillRect(cx+3,cy-pR,4.4,pR*2)}ctx.restore();
+      ctx.strokeStyle='#0b1220';ctx.lineWidth=1.7;ctx.beginPath();ctx.arc(cx,cy,pR,0,Math.PI*2);ctx.stroke();
+      const lb=isGK?'GK':String(m[2]||'');ctx.font='800 9px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=(isGK||luma(c1)<135)?'#fff':'#0b1220';ctx.fillText(lb,cx,cy+0.2);}
+    dOff(50,12,'R');dOff(48.8,14.2,'A');dOff(51.2,14.2,'A');
+    ctx.fillStyle='rgba(15,23,42,0.88)';ctx.fillRect(W/2-210,PY+14,420,30);ctx.strokeStyle='#facc15';ctx.lineWidth=1.5;ctx.strokeRect(W/2-210,PY+14,420,30);
+    ctx.fillStyle='#fde047';ctx.font='800 13px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(ct<3.8?`★ ${String(H.name).slice(0,14)} vs ${String(A.name).slice(0,14)} — Anthem Ceremony ★`:'Players taking kickoff positions…',W/2,PY+29);
+  };
   const drawAt=fi=>{
     const i=cl(Math.floor(fi),0,n-1),j=Math.min(n-1,i+1),t=cl(fi-i,0,1);
     const ba=isFlat?i*STR:0,bb=isFlat?j*STR:0,a=isFlat?frames:frames[i],b=isFlat?frames:frames[j];
@@ -1246,7 +1260,7 @@ function openLiveCMOverlay(rep,H,A,mpd){
       const x0=a[ba+o]/10,y0=a[ba+o+1]/10,x1=b[bb+o]>-900?b[bb+o]/10:x0,y1=b[bb+o]>-900?b[bb+o+1]/10:y0;
       const x=lr(x0,x1,t),y=lr(y0,y1,t);
       if(k<11)hXs.push(x);else aXs.push(x);
-      const tA=Math.hypot(x1-x0,y1-y0)>0.06?Math.atan2(y1-y0,x1-x0):Math.atan2(by-y,bx-x);
+      const tA=Math.hypot(x1-x0,y1-y0)>0.03?Math.atan2(y1-y0,x1-x0):Math.atan2(by-y,bx-x);
       angMem[k]=lerpA(angMem[k],tA,0.35);
     }
     hXs.sort((u,v)=>u-v);aXs.sort((u,v)=>u-v);
@@ -1273,7 +1287,7 @@ function openLiveCMOverlay(rep,H,A,mpd){
     }
     const pxb=sx(bx),pyb=sy(by),br=4.8+bz*0.58;
     ctx.fillStyle=`rgba(0,0,0,${Math.max(0.16,0.52-bz*0.065)})`;ctx.beginPath();ctx.ellipse(pxb+bz*1.3,pyb+bz*1.8,Math.max(2.4,br*0.85-bz*0.25),Math.max(1.6,br*0.55-bz*0.15),0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#facc15';ctx.beginPath();ctx.arc(pxb,pyb-bz*5.5,br,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#0f172a';ctx.lineWidth=1.5;ctx.stroke();
+    const _fl=a[ba+48],_bdx=b[bb+44]/10-a[ba+44]/10,_bdy=b[bb+45]/10-a[ba+45]/10,_bsp=Math.hypot(_bdx,_bdy);if(_bsp>0.45){for(let tr=1;tr<=2;tr++){ctx.fillStyle=`rgba(250,204,21,${0.34-tr*0.11})`;ctx.beginPath();ctx.arc(sx(bx-_bdx*tr*0.45),sy(by-_bdy*tr*0.45)-bz*5.5,br*(1-tr*0.18),0,Math.PI*2);ctx.fill()}}if((_fl&2)!==0&&own<0){ctx.strokeStyle='rgba(250,204,21,0.75)';ctx.lineWidth=1.8;ctx.beginPath();ctx.arc(pxb,pyb,br+6,0,Math.PI*2);ctx.stroke()}if((_fl&4)!==0){ctx.fillStyle='rgba(250,204,21,0.18)';ctx.fillRect(bx>50?PX+PW-24:PX,sy(G_TOP),24,sy(G_BOT)-sy(G_TOP))}ctx.fillStyle='#facc15';ctx.beginPath();ctx.arc(pxb,pyb-bz*5.5,br,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#0f172a';ctx.lineWidth=1.5;ctx.stroke();
     let hg=0,ag=0;for(const e of evLog)if(e[0]<=i&&e[3]===1){const nm=(e[2]||'').match(/(\d+)-(\d+)/);if(nm){hg=+nm[1];ag=+nm[2]}}
     ctx.fillStyle='rgba(0,0,0,0.52)';ctx.fillRect(PX+6,PY+6,68,22);ctx.font='700 17px monospace';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle='#facc15';ctx.fillText(fmt(a[ba+49]),PX+11,PY+8);
     ctx.fillStyle='rgba(15,23,42,0.86)';ctx.fillRect(W/2-115,4,230,20);ctx.fillStyle=kits[0][0];ctx.fillRect(W/2-115,4,6,20);ctx.fillStyle=kits[1][0];ctx.fillRect(W/2+109,4,6,20);
@@ -1308,7 +1322,8 @@ function openLiveCMOverlay(rep,H,A,mpd){
   };
   const step=ts=>{
     if(!alive)return;if(!lastTs)lastTs=ts;const dSec=Math.min(0.1,(ts-lastTs)/1000);lastTs=ts;
-    if(playing){fIdx+=dSec*speed*4;if(fIdx>=n-1){fIdx=n-1;drawAt(fIdx);playing=false;ovl.querySelector('#cmPlay').textContent='Play';return}}
+    if(inIntro){if(playing){introT+=dSec;if(introT>=6.0){inIntro=false;const _sk=ovl.querySelector('#cmSkip');if(_sk)_sk.style.display='none'}}drawCeremony(introT);rafId=requestAnimationFrame(step);return;}
+    if(playing){fIdx+=dSec*speed*(rep.hz||4);if(fIdx>=n-1){fIdx=n-1;drawAt(fIdx);playing=false;ovl.querySelector('#cmPlay').textContent='Play';return}}
     drawAt(fIdx);rafId=requestAnimationFrame(step);
   };
   const cleanup=()=>{alive=false;if(rafId)cancelAnimationFrame(rafId);document.removeEventListener('keydown',onKey)};

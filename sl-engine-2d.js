@@ -81,8 +81,8 @@ function simulate2D(h,a,derby,opts={}){
   TUNE_2D.shot.AMC=SIM.e2AmcShot??0.68;
   TUNE_2D.feed.AMC=SIM.e2AmcFeed??0.85;
   const _amcA=SIM.e2AmcAssist??0.85,_stA2=SIM.e2StAssist??0.45,_hold=SIM.e2Hold??1.2,_stam=SIM.e2Stamina??1.2;
-  TUNE_2D.volume=SIM.e2Volume??2.2;TUNE_2D.star=SIM.e2Star??2.25;TUNE_2D.gap=SIM.e2Gap??0.28;
-  const _conv=SIM.e2Conv??1.28,_sfin=SIM.e2StarFin??0.15,_spr=SIM.e2Spread??0.34,_astP=SIM.e2Assist??0.7;
+  TUNE_2D.volume=SIM.e2Volume??3.85;TUNE_2D.star=SIM.e2Star??1.75;TUNE_2D.gap=SIM.e2Gap??0.14;
+  const _conv=SIM.e2Conv??1.36,_sfin=SIM.e2StarFin??0.15,_spr=SIM.e2Spread??0.34,_astP=SIM.e2Assist??0.7;
   const comp=opts.comp||'league',neutral=!!opts.neutral,isOut=p=>p.inj>0||(comp==='cup'?p.cupSus>0:p.sus>0);
   const recordShots=!!opts.recordShots,recordReplay=!!opts.recordReplay;
   const crowdAdj=opts.crowdAdj||0;
@@ -611,7 +611,7 @@ function simulate2D(h,a,derby,opts={}){
           const aD=eff(carrier,'drb',matchMin)*0.50+eff(carrier,'spd',matchMin)*0.35+eff(carrier,'hld',matchMin)*0.15+(eff(carrier,'hld',matchMin)-(65-_refShift))*0.35*_hold;
           const dD=eff(nd.p,'def',matchMin)*0.45+eff(nd.p,'spd',matchMin)*0.30+eff(nd.p,'phy',matchMin)*0.25;
           const boxFoulMul=isBox?0.11*_pen:1.0;
-          const foulP=((SIM.foulBase??24.5)/950)*stD.foul*(derby==='big'?1.12:derby==='small'?1.07:1.0)*1.68*boxFoulMul;
+          const foulP=((SIM.foulBase??24.5)/950)*stD.foul*(derby==='big'?1.12:derby==='small'?1.07:1.0)*1.64*boxFoulMul;
           if(Math.random()<foulP){
             fouls[opp]++;
             const alreadyB=O.cards.some(c=>c.id===nd.p.id);
@@ -688,13 +688,13 @@ function simulate2D(h,a,derby,opts={}){
         closeDist=closeInt?Math.sqrt(_cd2):999;
         const pressPen=nd&&nd.d<4.0?clamp(6-(eff(carrier,'hld',matchMin)-(65-_refShift))*0.3*_hold,0,14):0;
         const pQ=eff(carrier,'pas',matchMin)*0.55+eff(carrier,'dec',matchMin)*0.25+eff(carrier,'hld',matchMin)*0.20-Math.max(0,dist-20)*0.42-pressPen;
-        let intProb=0.045+Math.max(0,dist-26)*0.007;
+        let intProb=0.066+Math.max(0,dist-26)*0.008;
         if(closeInt&&closeDist<5.8){
           const iQ=eff(closeInt,'def',matchMin)*0.45+eff(closeInt,'dec',matchMin)*0.30+eff(closeInt,'spd',matchMin)*0.25;
           intProb+=clamp((5.8-closeDist)/20,0.02,0.22)*(iQ/Math.max(30,pQ+20));
         }
         const zMul=_zi===0?0.72:_zi===1?1.28:1.72;
-        const _defInt=nd?clamp(1+(eff(nd.p,'def',matchMin)-(65-_refShift))*0.006,0.75,1.25):1;intProb=clamp(intProb*zMul*(1+(65-_refShift-pQ)*0.011)*_defInt,0.020,0.52);
+        const _defInt=nd?clamp(1+(eff(nd.p,'def',matchMin)-(65-_refShift))*0.006,0.75,1.25):1;intProb=clamp(intProb*zMul*(1+(69-pQ)*0.013)*_defInt,0.020,0.52);
         if(Math.random()<intProb){
           const interceptor=(closeInt&&closeDist<9.5)?closeInt:(nd?.p||pickGK(opp));
           if(closeInt&&closeDist<3.6&&Math.random()<0.50){ext.interceptions[opp]++;interceptor.st.interceptions++}
@@ -708,7 +708,7 @@ function simulate2D(h,a,derby,opts={}){
       }
       if(!isET&&!skipFoul){
         const boxFoulMul=isBox?0.095*_pen:1.0;
-        const fBase=(SIM.foulBase??24.5)/950*dt*0.19*boxFoulMul;
+        const fBase=(SIM.foulBase??24.5)/950*dt*0.17*boxFoulMul;
         if(Math.random()<fBase*stD.foul*(derby==='big'?1.10:derby==='small'?1.06:1.0)&&defL.length>1){
           const fouler=pickFouler(defL,O);
           if(fouler){if(recordReplay){const _wf=wC(side,ax,ay);lastTxt=`FOUL by ${fouler.n} (${_wf[0]},${_wf[1]})`}

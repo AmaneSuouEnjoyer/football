@@ -85,10 +85,10 @@ function tlUpdatePreviewBar(){
   const pv=tlComputePreview(),f1=v=>v.toFixed(1);
   el.innerHTML=`<div class="secgrid" style="margin:6px 0">`
     +`<div class="secbox"><small>XI Avg (A vs B)</small><b>${pv.xiAvgA} vs ${pv.xiAvgB}</b></div>`
-    +`<div class="secbox"><small>Expected Possession</small><b>${pv.possA}% — ${pv.possB}%</b></div>`
-    +`<div class="secbox"><small>Base Expected Shots</small><b>${pv.shA.toFixed(1)} — ${pv.shB.toFixed(1)}</b></div>`
-    +`<div class="secbox"><small>Expected Goals (xG)</small><b>${pv.xgA.toFixed(2)} — ${pv.xgB.toFixed(2)}</b></div>`
-    +`</div><div class="mute" style="font-size:12px;text-align:center">Sectors — <b>${esc(TL.A.name)}</b>: GK ${f1(pv.secA.GK)} · DEF ${f1(pv.secA.DEF)} · MID ${f1(pv.secA.MID)} · ATT ${f1(pv.secA.ATT)} &nbsp;|&nbsp; <b>${esc(TL.B.name)}</b>: GK ${f1(pv.secB.GK)} · DEF ${f1(pv.secB.DEF)} · MID ${f1(pv.secB.MID)} · ATT ${f1(pv.secB.ATT)}</div>`;
+    +`<div class="secbox"><small>Legacy possession estimate</small><b>${pv.possA}% — ${pv.possB}%</b></div>`
+    +`<div class="secbox"><small>Legacy shots estimate</small><b>${pv.shA.toFixed(1)} — ${pv.shB.toFixed(1)}</b></div>`
+    +`<div class="secbox"><small>Legacy xG estimate</small><b>${pv.xgA.toFixed(2)} — ${pv.xgB.toFixed(2)}</b></div>`
+    +`</div><div class="mute" style="font-size:12px;text-align:center">Quick legacy preview — run a CM simulation for actual stats.<br>Sectors — <b>${esc(TL.A.name)}</b>: GK ${f1(pv.secA.GK)} · DEF ${f1(pv.secA.DEF)} · MID ${f1(pv.secA.MID)} · ATT ${f1(pv.secA.ATT)} &nbsp;|&nbsp; <b>${esc(TL.B.name)}</b>: GK ${f1(pv.secB.GK)} · DEF ${f1(pv.secB.DEF)} · MID ${f1(pv.secB.MID)} · ATT ${f1(pv.secB.ATT)}</div>`;
 }
 function runTestSimulation(){
   if(!TL)return;
@@ -96,7 +96,7 @@ function runTestSimulation(){
   TL.runs=N;
   const origL=L,origSIM=SIM;
   const agg={
-    N,wA:0,d:0,wB:0,gA:0,gB:0,xgA:0,xgB:0,shA:0,shB:0,pA:0,pB:0,csA:0,csB:0,
+    N,wA:0,d:0,wB:0,hW:0,aW:0,gA:0,gB:0,xgA:0,xgB:0,shA:0,shB:0,pA:0,pB:0,csA:0,csB:0,
     fA:0,fB:0,ycA:0,ycB:0,rcA:0,rcB:0,injA:0,injB:0,z0:0,hi4:0,scores:new Map(),
     ext:null,diag:null,lastShots:[],allGoals:[],
     bigDiffA:-1,bigLblA:'',bigDiffB:-1,bigLblB:'',hiTot:-1,hiLbl:''
@@ -115,16 +115,16 @@ function runTestSimulation(){
     for(let m=0;m<N;m++){
       const teams=tlBuildSimTeams();
       L={teams,me:0,h2h:[],h2hSeq:0,year:1,season:leagueSeason};
-      const use2D=(TL.engine==='2d'&&typeof simulate2D==='function');
-      const r=use2D?simulate2D(h,a,TL.derby||null,{comp:'league',neutral,recordShots:true}):simulate(h,a,TL.derby||null,{comp:'league',neutral});
-      if(use2D&&r.extStats){
-        if(!agg.ext)agg.ext={passes:[0,0],passesOk:[0,0],crosses:[0,0],dribbles:[0,0],dribblesOk:[0,0],tackles:[0,0],interceptions:[0,0],aerials:[0,0],aerialsOk:[0,0],corners:[0,0],freeKicks:[0,0],pens:[0,0],offsides:[0,0],saves:[0,0],blocks:[0,0]};
+      const r=runMatchSim(h,a,TL.derby||null,{comp:'league',neutral,recordShots:true});
+      if(r.extStats){
+        if(!agg.ext)agg.ext={passes:[0,0],passesOk:[0,0],crosses:[0,0],crossesOk:[0,0],dribbles:[0,0],dribblesOk:[0,0],tackles:[0,0],interceptions:[0,0],aerials:[0,0],aerialsOk:[0,0],corners:[0,0],freeKicks:[0,0],pens:[0,0],offsides:[0,0],saves:[0,0],blocks:[0,0],shots:[0,0],sot:[0,0],xg:[0,0]};
         for(const ek of Object.keys(agg.ext)){agg.ext[ek][0]+=r.extStats[ek][iA];agg.ext[ek][1]+=r.extStats[ek][iB]}
         if(r.diag){if(!agg.diag)agg.diag=mkDiagAcc();addDiag(agg.diag,r.diag)}
         if(m===N-1)agg.lastShots=(r.shotMap||[]).map(s=>({...s,side:s.side===iA?0:1}));
-        for(const s of(r.shotMap||[]))if(s.goal&&agg.allGoals.length<180)agg.allGoals.push({...s,side:s.side===iA?0:1});
+        for(const s of(r.shotMap||[]))if(s.g&&agg.allGoals.length<180)agg.allGoals.push({...s,side:s.side===iA?0:1});
       }
       const gA=iA===0?r.home_goals:r.away_goals,gB=iB===0?r.home_goals:r.away_goals;
+      const hg=iA===0?gA:gB,ag=iA===0?gB:gA;if(hg>ag)agg.hW++;else if(ag>hg)agg.aW++;
       agg.gA+=gA;agg.gB+=gB;
       if(gA>gB)agg.wA++;else if(gB>gA)agg.wB++;else agg.d++;
       if(gB===0)agg.csA++;if(gA===0)agg.csB++;
@@ -217,11 +217,10 @@ async function runLeagueTestSimulation(){
           const dk=derbyOf(h,a),mult=dk==='big'?SIM.derbyBigMult:dk==='small'?SIM.derbySmallMult:1;
           const h2hInfo=getH2HInfo(h,a);
           const _attT=computeAttendance(h,a,'league',{week:w,derby:dk});
-          const use2DL=(TL.engine==='2d'&&typeof simulate2D==='function');
-          const r=use2DL?simulate2D(h,a,dk,{curse:h2hInfo,lowStakes:[lowSet.has(h),lowSet.has(a)],crowdAdj:_attT.crowdAdj,recordShots:false}):simulate(h,a,dk,{curse:h2hInfo,lowStakes:[lowSet.has(h),lowSet.has(a)],crowdAdj:_attT.crowdAdj});
-          if(use2DL&&r.extStats){if(!lgExt)lgExt={passes:0,passesOk:0,crosses:0,dribbles:0,dribblesOk:0,tackles:0,interceptions:0,aerials:0,corners:0,freeKicks:0,pens:0,offsides:0};for(const ek of Object.keys(lgExt))lgExt[ek]+=r.extStats[ek][0]+r.extStats[ek][1]}
-          if(use2DL&&r.diag){if(!lgDiag)lgDiag=mkDiagAcc();addDiag(lgDiag,r.diag)}
-          if(use2DL&&r.events){for(const _ev of r.events)if(!_ev.type&&_ev.scorer_name){const _ti=_ev.team==='home'?h:a,_pk=L.teams[_ti].name+'|'+_ev.scorer_name;let _gb=gbMap.get(_pk);if(!_gb){_gb={f:0,h:0,p:0,k:0};gbMap.set(_pk,_gb)}if(_ev.body==='header')_gb.h++;else if(_ev.body==='penalty')_gb.p++;else if(_ev.body==='fk')_gb.k++;else _gb.f++}}
+          const r=runMatchSim(h,a,dk,{curse:h2hInfo,lowStakes:[lowSet.has(h),lowSet.has(a)],crowdAdj:_attT.crowdAdj,recordShots:false});
+          if(r.extStats){if(!lgExt)lgExt={passes:0,passesOk:0,crosses:0,dribbles:0,dribblesOk:0,tackles:0,interceptions:0,aerials:0,corners:0,freeKicks:0,pens:0,offsides:0};for(const ek of Object.keys(lgExt))lgExt[ek]+=r.extStats[ek][0]+r.extStats[ek][1]}
+          if(r.diag){if(!lgDiag)lgDiag=mkDiagAcc();addDiag(lgDiag,r.diag)}
+          if(r.events){for(const _ev of r.events)if(!_ev.type&&_ev.scorer_name){const _ti=_ev.team==='home'?h:a,_pk=L.teams[_ti].name+'|'+_ev.scorer_name;let _gb=gbMap.get(_pk);if(!_gb){_gb={f:0,h:0,p:0,k:0};gbMap.set(_pk,_gb)}if(_ev.body==='header')_gb.h++;else if(_ev.body==='penalty')_gb.p++;else if(_ev.body==='fk')_gb.k++;else _gb.f++}}
           L.results[k]=[r.home_goals,r.away_goals];L.events[k]=r.events;
           L.gk[k]=[L.teams[h].lineup.find(l=>l.at==='GK')?.n,L.teams[a].lineup.find(l=>l.at==='GK')?.n];
           L.snap[k]={derby:dk,mult,motm:r.motm,stats:r.stats,statsBase:r.statsBase,pen:r.pen,sides:[h,a].map((ti,si)=>{const T=L.teams[ti],ents=(r.played&&r.played[si]&&r.played[si].entries)||[];return{lineup:T.lineup.map(l=>{const pe=ents.find(e=>e.id===l.id);return{n:l.n,at:l.at,r:l.r,eff:+effOf(l).toFixed(1),pts:pe?pe.pts:null}}),missing:T.missing||[]}})};
@@ -326,10 +325,10 @@ function renderShotMapSvg(agg,nameA,nameB){
   const dots=list.map(s=>{
     const cx=sx(s.x),cy=sy(s.y),r=clamp(3.2+s.xg*7,3.2,8.5);
     const col=s.side===0?'#e6b800':'#38bdf8';
-    const fill=s.goal?(s.side===0?'#1a9e5c':'#d0102f'):'none';
-    const stroke=s.goal?'#fff':col;
-    const tip=`<b>${esc(s.n)}</b> (${esc(s.side===0?nameA:nameB)})<br>${s.min}' · ${esc(s.body)} · xG <b>${s.xg.toFixed(2)}</b><br>${s.goal?'<b>GOAL!</b>':s.blocked?'Blocked':s.onTarget?'Saved':'Off target'}${s.asst?`<br>Assist: ${esc(s.asst)}`:''}`;
-    return`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" fill-opacity="${s.goal?0.95:0}" stroke="${stroke}" stroke-width="${s.goal?1.6:1.4}" data-tip="${esc(tip)}"/>`;
+    const fill=s.g?(s.side===0?'#1a9e5c':'#d0102f'):'none';
+    const stroke=s.g?'#fff':col;
+    const tip=`<b>${esc(s.n)}</b> (${esc(s.side===0?nameA:nameB)})<br>${s.m}' · ${esc(s.body)} · xG <b>${s.xg.toFixed(2)}</b><br>${s.g?'<b>GOAL!</b>':s.blocked?'Blocked':s.onTarget?'Saved':'Off target'}${s.asst?`<br>Assist: ${esc(s.asst)}`:''}`;
+    return`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" fill-opacity="${s.g?0.95:0}" stroke="${stroke}" stroke-width="${s.g?1.6:1.4}" data-tip="${esc(tip)}"/>`;
   }).join('');
   return`<div class="rbox" style="margin:10px 0"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Shot &amp; Goal Map (100×65)</b><span class="row" style="gap:4px"><button type="button" class="chip" data-tlmap="last" aria-pressed="${mode==='last'}">Last match (${(agg.lastShots||[]).length} shots)</button><button type="button" class="chip" data-tlmap="goals" aria-pressed="${mode==='goals'}">Sampled goals (${(agg.allGoals||[]).length})</button></span></div>`
     +`<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:740px;height:auto;display:block;margin:auto;background:var(--grass);border:2px solid #e6b800;border-radius:4px">`
@@ -343,6 +342,62 @@ function renderShotMapSvg(agg,nameA,nameB){
     +`<rect x="2" y="${sy(28.8)}" width="4" height="${sy(36.2)-sy(28.8)}" fill="#fff"/>`
     +`<rect x="${W-6}" y="${sy(28.8)}" width="4" height="${sy(36.2)-sy(28.8)}" fill="#fff"/>`
     +dots+`</svg><p class="mute" style="margin:5px 0 0;font-size:12px;text-align:center">${esc(nameA)} attacks → (green fill = goal, yellow ring = shot) &nbsp;|&nbsp; ${esc(nameB)} attacks ← (red fill = goal, blue ring = shot). Hover dots for player, minute &amp; xG.</p></div>`;
+}
+function tlFmt(v,d=2){return Number.isFinite(v)?v.toFixed(d):'—'}
+function tlTargetCheck(agg,N,topPctA,topPctB){
+  const ext=agg.ext,diag=agg.diag;
+  const per=k=>ext&&ext[k]?((ext[k][0]+ext[k][1])/N):NaN;
+  const dp=k=>diag?diag[k]/N:NaN;
+  const pc=(a,b)=>b?100*a/b:NaN;
+  const between=(v,a,b)=>!Number.isFinite(v)?null:v>=a&&v<=b;
+  const rows=[],add=(label,v,target,ok,dec=2,suffix='')=>rows.push([label,tlFmt(v,dec)+suffix,target,ok]);
+  const goals=(agg.gA+agg.gB)/N,shots=(agg.shA+agg.shB)/N,xg=(agg.xgA+agg.xgB)/N;
+  const sot=diag?dp('sotCnt'):per('sot'),saves=diag?dp('saveCnt'):per('saves');
+  const passes=per('passes'),passOk=per('passesOk'),crosses=per('crosses'),tackles=per('tackles'),dribbles=per('dribbles'),dribblesOk=per('dribblesOk');
+  add('Goals / match',goals,'2.6–2.8',between(goals,2.6,2.8));
+  add('xG / match',xg,'about 1:1 with goals',null);
+  add('Shots / match',shots,'20–24',between(shots,20,24),1);
+  add('Shots on target',pc(sot,shots),'35–42% of shots',between(pc(sot,shots),35,42),1,'%');
+  add('Save / SOT',pc(saves,sot),'65–71% of SOT',between(pc(saves,sot),65,71),1,'%');
+  add('Passes / match',passes,'850–1000',between(passes,850,1000),0);
+  add('Pass accuracy',pc(passOk,passes),'82–85%',between(pc(passOk,passes),82,85),1,'%');
+  add('Crosses / match',crosses,'20–25',between(crosses,20,25),1);
+  add('Tackles / match',tackles,'30–36',between(tackles,30,36),1);
+  add('Dribbles / match',dribbles,'30–35',between(dribbles,30,35),1);
+  add('Dribbles won',pc(dribblesOk,dribbles),'45–55%',between(pc(dribblesOk,dribbles),45,55),1,'%');
+  add('Corners / match',per('corners'),'8–11',between(per('corners'),8,11),1);
+  add('Fouls / match',(agg.fA+agg.fB)/N,'24–27',between((agg.fA+agg.fB)/N,24,27),1);
+  add('Yellows / match',(agg.ycA+agg.ycB)/N,'4.0–4.6',between((agg.ycA+agg.ycB)/N,4.0,4.6),2);
+  add('Reds / match',(agg.rcA+agg.rcB)/N,'0.12–0.20',between((agg.rcA+agg.rcB)/N,0.12,0.20),2);
+  add('Penalties / match',per('pens'),'0.12–0.18',between(per('pens'),0.12,0.18),2);
+  add('Offsides / match',per('offsides'),'3–4',between(per('offsides'),3,4),1);
+  if(diag){
+    const tg=Math.max(1,agg.gA+agg.gB),foot=100*(diag.footIn+diag.footOut)/tg,head=100*diag.header/tg,pen=100*diag.pen/tg,fk=100*diag.fk/tg;
+    add('Foot goals',foot,'68–73%',between(foot,68,73),1,'%');
+    add('Header goals',head,'18–22%',between(head,18,22),1,'%');
+    add('Penalty goals',pen,'3–6%',between(pen,3,6),1,'%');
+    add('Direct FK goals',fk,'2–4%',between(fk,2,4),1,'%');
+  }
+  const hp=100*(agg.hW||0)/N,dpct=100*agg.d/N,ap=100*(agg.aW||0)/N;
+  const neutralVenue=TL.venue==='neutral';
+  const hdaOk=neutralVenue?null:(between(hp,45,48)&&between(dpct,24,27)&&between(ap,26,30));
+  rows.push(['Home / Draw / Away',neutralVenue?'N/A — neutral venue':`${tlFmt(hp,1)}% / ${tlFmt(dpct,1)}% / ${tlFmt(ap,1)}%`,'45–48 / 24–27 / 26–30',hdaOk]);
+  const top=Math.max(topPctA||0,topPctB||0);
+  rows.push(['Top scorer share',`${tlFmt(top,1)}%`,'prefer below 60%',top>0?top<=60:null]);
+  return`<details open class="rbox" style="margin:8px 0"><summary><b>Realism target check</b> <small class="mute">actual vs target · use 100+ matches for stable comparisons</small></summary><div class="tblScroll" style="max-height:420px;margin-top:6px"><table><thead><tr><th>Metric</th><th>Actual</th><th>Target</th><th>Check</th></tr></thead><tbody>${rows.map(([label,actual,target,ok])=>`<tr><td>${label}</td><td><b>${actual}</b></td><td>${target}</td><td>${ok===true?'<span style="color:#15803d">✓ in range</span>':ok===false?'<span style="color:#b45309">outside</span>':'—'}</td></tr>`).join('')}</tbody></table></div><p class="mute" style="margin:5px 0 0;font-size:12px">Percentages are calculated from the aggregated match stats. Small samples are directional only.</p></details>`;
+}
+function tlTeamStatsTable(agg,N,nameA,nameB){
+  const e=agg.ext;if(!e)return'';
+  const v=(k,s)=>e[k]?e[k][s]/N:NaN,pc=(a,b)=>b?100*a/b:NaN;
+  const rows=[
+    ['Goals',agg.gA/N,agg.gB/N,2,''],['xG',agg.xgA/N,agg.xgB/N,2,''],
+    ['Shots',v('shots',0),v('shots',1),1,''],['Shots on target',v('sot',0),v('sot',1),1,''],['Saves',v('saves',0),v('saves',1),1,''],
+    ['Passes',v('passes',0),v('passes',1),0,''],['Pass accuracy',pc(e.passesOk[0],e.passes[0]),pc(e.passesOk[1],e.passes[1]),1,'%'],
+    ['Crosses',v('crosses',0),v('crosses',1),1,''],['Dribbles',v('dribbles',0),v('dribbles',1),1,''],['Dribbles won',pc(e.dribblesOk[0],e.dribbles[0]),pc(e.dribblesOk[1],e.dribbles[1]),1,'%'],
+    ['Tackles',v('tackles',0),v('tackles',1),1,''],['Interceptions',v('interceptions',0),v('interceptions',1),1,''],['Aerials',v('aerials',0),v('aerials',1),1,''],
+    ['Corners',v('corners',0),v('corners',1),1,''],['Free kicks',v('freeKicks',0),v('freeKicks',1),1,''],['Penalties',v('pens',0),v('pens',1),2,''],['Offsides',v('offsides',0),v('offsides',1),1,''],['Blocks',v('blocks',0),v('blocks',1),1,'']
+  ];
+  return`<div class="rbox" style="margin:8px 0"><b>Team stats / match</b><small class="mute"> · ${esc(nameA)} vs ${esc(nameB)}</small><div class="tblScroll" style="max-height:430px;margin-top:6px"><table><thead><tr><th>Metric</th><th>${esc(nameA)}</th><th>${esc(nameB)}</th></tr></thead><tbody>${rows.map(([label,a,b,d,suffix])=>`<tr><td>${label}</td><td><b>${tlFmt(a,d)}${suffix}</b></td><td><b>${tlFmt(b,d)}${suffix}</b></td></tr>`).join('')}</tbody></table></div></div>`;
 }
 function renderTestResults(){
   const box=$('tlResults');if(!box||!TL)return;
@@ -433,13 +488,23 @@ function renderTestResults(){
     +`<div class="secbox"><small>Clean Sheets</small><b>${agg.csA} — ${agg.csB}</b><small class="mute">0-0: ${agg.z0} · 4+G: ${agg.hi4}</small></div>`
     +`</div>`
     +`<p class="mute" style="margin:6px 0"><b>Fouls, Cards &amp; Injuries (Avg/m):</b> ${esc(nameA)} ${f2(agg.fA/N)}F ${f2(agg.ycA/N)}Y ${f2(agg.rcA/N)}R ${f2(agg.injA/N)}Inj &nbsp;|&nbsp; ${esc(nameB)} ${f2(agg.fB/N)}F ${f2(agg.ycB/N)}Y ${f2(agg.rcB/N)}R ${f2(agg.injB/N)}Inj &nbsp;·&nbsp; <b>Highest scoring:</b> ${agg.hiLbl} · <b>Best A/B wins:</b> ${agg.bigLblA||'—'} / ${agg.bigLblB||'—'}</p>`
+    +tlTargetCheck(agg,N,topPctA,topPctB)+tlTeamStatsTable(agg,N,nameA,nameB)
     +(agg.ext?`<div class="secgrid" style="margin:6px 0"><div class="secbox"><small>Passes / m (Completion)</small><b>${(agg.ext.passes[0]/N).toFixed(0)} (${Math.round(agg.ext.passesOk[0]/Math.max(1,agg.ext.passes[0])*100)}%) — ${(agg.ext.passes[1]/N).toFixed(0)} (${Math.round(agg.ext.passesOk[1]/Math.max(1,agg.ext.passes[1])*100)}%)</b></div><div class="secbox"><small>Crosses / Dribbles (m)</small><b>${(agg.ext.crosses[0]/N).toFixed(1)}/${(agg.ext.dribbles[0]/N).toFixed(1)} — ${(agg.ext.crosses[1]/N).toFixed(1)}/${(agg.ext.dribbles[1]/N).toFixed(1)}</b></div><div class="secbox"><small>Tackles + Int / Aerials (m)</small><b>${((agg.ext.tackles[0]+agg.ext.interceptions[0])/N).toFixed(1)}/${(agg.ext.aerials[0]/N).toFixed(1)} — ${((agg.ext.tackles[1]+agg.ext.interceptions[1])/N).toFixed(1)}/${(agg.ext.aerials[1]/N).toFixed(1)}</b></div><div class="secbox"><small>Corners · FKs · Offsides (m)</small><b>${(agg.ext.corners[0]/N).toFixed(1)}·${(agg.ext.freeKicks[0]/N).toFixed(1)}·${(agg.ext.offsides[0]/N).toFixed(1)} — ${(agg.ext.corners[1]/N).toFixed(1)}·${(agg.ext.freeKicks[1]/N).toFixed(1)}·${(agg.ext.offsides[1]/N).toFixed(1)}</b></div></div>`+render2DDiagHtml(agg.diag,N)+renderShotMapSvg(agg,nameA,nameB):'')
     +`<div class="row" style="margin:6px 0 12px"><small class="mute"><b>Top scorelines:</b></small> ${topScores}</div>`
     +`<div class="cols colsWide">${mkTbl(playersA,agg.gA,nameA)}${mkTbl(playersB,agg.gB,nameB)}</div></section>`;
 }
+function tlPoolHtml(){
+  const pool=typeof window!=='undefined'?window.SLPool:null;
+  if(!pool)return'<div class="rbox" style="margin-top:10px"><b>Simulation speed diagnostics</b><p class="mute" style="margin:4px 0 0">Web Worker pool is not loaded. Test Lab simulations run on the main thread.</p></div>';
+  const s=pool.stats||{},avg=(v,n)=>n?`${(v/n).toFixed(0)} ms`:'—';
+  return`<div class="rbox" style="margin-top:10px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Simulation speed diagnostics</b><button type="button" class="chip" data-tlpoolrefresh="1">Refresh</button></div>
+    <div class="secgrid"><div class="secbox"><small>Worker status</small><b>${pool.ready?`${pool.size} ready`:'not ready'}</b><small class="mute">${s.disabled?'disabled / fallback':pool.ready?'idle · '+ (s.pending||0)+' pending':'initializing'}</small></div><div class="secbox"><small>Worker matches</small><b>${s.workerHits||0}</b><small class="mute">avg ${avg(s.workerMs,s.workerHits)}</small></div><div class="secbox"><small>Main-thread fallbacks</small><b>${s.mainFallbacks||0}</b><small class="mute">avg ${avg(s.mainMs,s.mainFallbacks)}</small></div><div class="secbox"><small>Worker errors</small><b>${s.workerErrors||0}</b><small class="mute">init failures ${s.initFailures||0}</small></div></div>
+    ${s.lastError?`<p class="mute" style="font-size:12px;overflow-wrap:anywhere"><b>Last worker error:</b> ${esc(s.lastError)}</p>`:''}
+    <p class="mute" style="margin:5px 0 0;font-size:12px">League/Cup async simulations use this pool. Test Lab match batches run locally so sandbox teams and settings stay isolated.</p></div>`;
+}
 function initTestLab(){
   if(TL)return;
-  TL={mode:'match',engine:'classic',mapMode:'last',A:tlMakeGeneric('Team A','4-3-3',65),B:tlMakeGeneric('Team B','4-3-3',65),venue:'neutral',derby:'',runs:100,resSort:'g',lastRes:null,lastSnap:null,prevRes:null,prevSnap:null,lgSeason:leagueSeason,lgDiv:1,lgRuns:1,lgTab:'scorers',lgLastRes:null,lgLastSnap:null,lgPrevRes:null,lgPrevSnap:null,msg:''};
+  TL={mode:'match',engine:'cm2d',mapMode:'last',A:tlMakeGeneric('Team A','4-3-3',65),B:tlMakeGeneric('Team B','4-3-3',65),venue:'neutral',derby:'',runs:100,resSort:'g',lastRes:null,lastSnap:null,prevRes:null,prevSnap:null,lgSeason:leagueSeason,lgDiv:1,lgRuns:1,lgTab:'scorers',lgLastRes:null,lgLastSnap:null,lgPrevRes:null,lgPrevSnap:null,msg:''};
   testSim={...SIM};
 }
 function renderTestLab(){
@@ -461,24 +526,28 @@ function renderTestLab(){
       +`<div class="rbox" style="margin-bottom:0"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>Bench / Subs (${tm.bench.length})</b><button type="button" class="chip" data-tladdb="${side}">+ Add Sub</button></div><div class="tl-brow" style="font-weight:600;color:var(--mute)"><span>Player</span><span>Pos</span><span>OVR</span><span>Form</span><span>Age</span><span></span></div>${bRows}</div></section>`;
   };
   const dirty=isTestSimDirty(),isLg=TL.mode==='league';
-  const coreKeys=['chances','dynamicShots','foulBase','foulYellowRate','foulRedRate','midExp','xgFactor','xgExp','defFloor','defGkBlend','homeAdv','crowdHomeScale','coachScale','leagueMomScale','matchMomScale','scorerOvrExp','assistChance','formUnderdogMul','freshSubBoost','outfieldPtsOvr','gkPtsOvr'];
-  const otherKeys=['coachWin','coachLoss','coachMargin','coachCap','derbySmallMult','derbyBigMult','startBudgetOverride'];
+  const cmKeys=CM_LIVE_FIELDS.map(f=>f[0]);
+  const liveCoreKeys=['homeAdv','crowdHomeScale','leagueMomScale','matchMomScale','formUnderdogMul','outfieldPtsOvr','gkPtsOvr','foulBase','foulYellowRate','foulRedRate','derbySmallMult','derbyBigMult'];
+  const legacyKeys=['chances','dynamicShots','midExp','xgFactor','xgExp','defFloor','defGkBlend','coachScale','scorerOvrExp','assistChance','freshSubBoost'];
+  const otherKeys=['coachWin','coachLoss','coachMargin','coachCap','startBudgetOverride'];
   const fieldMap=new Map(SIM_FIELDS.map(f=>[f[0],f]));
   const mkFieldBox=k=>{const f=fieldMap.get(k);if(!f)return'';const[,lab,mn,mx,st,desc]=f;return`<div><label>${lab} <input data-tlsim="${k}" type="number" min="${mn}" max="${mx}" step="${st}" value="${testSim[k]}"></label><small class="mute">${desc}</small></div>`};
   const posRoles=[['ST (Striker)','swST','awST'],['Wingers (AML/AMR)','swWing','awWing'],['Attacking Mid (AMC)','swAMC','awAMC'],['Wide Mid (ML/MR)','swWideMid','awWideMid'],['Central Mid (MC)','swMC','awMC'],['Defensive Mid (DM)','swDM','awDM'],['Wingbacks (WBL/WBR)','swWB','awWB'],['Fullbacks (DL/DR)','swFB','awFB'],['Center-backs (DC)','swDC','awDC']];
-  const posHtml=`<div class="tl-poscard"><h4>Position Goal &amp; Assist Weights <small class="mute">(how goals and assists are split among teammates)</small></h4><div class="tl-posrow" style="font-weight:600;color:var(--mute)"><span>Position</span><span>Goal W</span><span>Assist W</span></div>`+posRoles.map(([lbl,sk,ak])=>{const sf=fieldMap.get(sk),af=fieldMap.get(ak);return`<div class="tl-posrow"><span>${lbl}</span><input data-tlsim="${sk}" type="number" min="${sf[2]}" max="${sf[3]}" step="${sf[4]}" value="${testSim[sk]}"><input data-tlsim="${ak}" type="number" min="${af[2]}" max="${af[3]}" step="${af[4]}" value="${testSim[ak]}"></div>`}).join('')+`</div>`;
+  const posHtml=`<div class="tl-poscard"><h4>Legacy Poisson Position Weights <small class="mute">(saved for compatibility; CM uses the live shot-role controls above)</small></h4><div class="tl-posrow" style="font-weight:600;color:var(--mute)"><span>Position</span><span>Goal W</span><span>Assist W</span></div>`+posRoles.map(([lbl,sk,ak])=>{const sf=fieldMap.get(sk),af=fieldMap.get(ak);return`<div class="tl-posrow"><span>${lbl}</span><input data-tlsim="${sk}" type="number" min="${sf[2]}" max="${sf[3]}" step="${sf[4]}" value="${testSim[sk]}"><input data-tlsim="${ak}" type="number" min="${af[2]}" max="${af[3]}" step="${af[4]}" value="${testSim[ak]}"></div>`}).join('')+`</div>`;
   const ssList=allSeasons();if(!ssList.includes(TL.lgSeason))TL.lgSeason=ssList[0]||leagueSeason;
   const topHtml=isLg
     ?`<div class="row" style="margin-bottom:6px"><label>Season <select id="tlLgSeason">${ssList.map(s=>`<option value="${esc(s)}"${s===TL.lgSeason?' selected':''}>${esc(s)}</option>`).join('')}</select></label><label>Division <select id="tlLgDiv"><option value="1"${TL.lgDiv===2?'':' selected'}>1st League</option><option value="2"${TL.lgDiv===2?' selected':''}>2nd League</option></select></label><label>Seasons to simulate <input id="tlLgRuns" type="number" min="1" max="100" value="${TL.lgRuns}" style="width:72px"></label><button type="button" class="chip" data-tllgruns="1">1</button><button type="button" class="chip" data-tllgruns="3">3</button><button type="button" class="chip" data-tllgruns="5">5</button><button type="button" class="chip" data-tllgruns="10">10</button><button type="button" class="chip" data-tllgruns="50">50</button><button type="button" class="chip" data-tllgruns="100">100</button><button type="button" class="go" data-tlrun="1">Run League Simulation</button></div><p class="mute" style="margin:4px 0 0;font-size:13px">Runs full Süper Lig seasons using real squads, coaches, derbies, player form, league momentum, cards &amp; injuries — <b>no transfers</b>, <b>no manager sackings</b>, and <b>no permanent player/DB changes</b>.</p>`
     :`<div class="row" style="margin-bottom:8px"><label>Matches <input id="tlRuns" type="number" min="1" max="2000" value="${TL.runs}" style="width:80px"></label><button type="button" class="chip" data-tlruns="1">1</button><button type="button" class="chip" data-tlruns="10">10</button><button type="button" class="chip" data-tlruns="100">100</button><button type="button" class="chip" data-tlruns="500">500</button><label>Venue <select id="tlVenue"><option value="neutral"${TL.venue==='neutral'?' selected':''}>Neutral ground</option><option value="A"${TL.venue==='A'?' selected':''}>Team A Home</option><option value="B"${TL.venue==='B'?' selected':''}>Team B Home</option></select></label><label>Match <select id="tlDerby"><option value=""${!TL.derby?' selected':''}>Normal</option><option value="small"${TL.derby==='small'?' selected':''}>Small derby</option><option value="big"${TL.derby==='big'?' selected':''}>Big derby</option></select></label><button type="button" id="tlRunBtn" class="go">Run Simulation</button></div><div id="tlPreview"></div>`;
   $('test').innerHTML=
-    `<section class="card" style="margin-bottom:16px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><div class="row"><h2 style="margin:0">Test Lab</h2><button type="button" class="chip" data-tlmode="match" aria-pressed="${!isLg}">1 · 2-Team Match Sim</button><button type="button" class="chip" data-tlmode="league" aria-pressed="${isLg}">2 · Full League Sim</button> <span class="mute">|</span> <button type="button" class="chip" data-tleng="classic" aria-pressed="${TL.engine!=='2d'}">Classic Poisson</button><button type="button" class="chip" data-tleng="2d" aria-pressed="${TL.engine==='2d'}">2D Coordinate (Beta)</button></div><span id="tlSimBadge" class="badge ${dirty?'warn':'ok'}">${dirty?'Sandbox modified (unsaved)':'Matches Last Saved Settings'}</span></div>${topHtml}</section>`
+    `<section class="card" style="margin-bottom:16px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><div class="row"><h2 style="margin:0">Test Lab</h2><button type="button" class="chip" data-tlmode="match" aria-pressed="${!isLg}">1 · 2-Team Match Sim</button><button type="button" class="chip" data-tlmode="league" aria-pressed="${isLg}">2 · Full League Sim</button> <span class="chip" style="pointer-events:none">Single Engine: CM 03/04 2D</span></div><span id="tlSimBadge" class="badge ${dirty?'warn':'ok'}">${dirty?'Sandbox modified (unsaved)':'Matches Last Saved Settings'}</span></div>${topHtml}</section>`
     +(isLg?'':`<div class="cols" style="margin-bottom:16px">${renderCard('A')}${renderCard('B')}</div>`)
     +`<section class="card" style="margin-bottom:16px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><div><h2 style="margin:0">Simulation Settings Sandbox</h2><small class="mute">Tweak numbers freely and run simulations to compare. Only <b>Save as Game Settings</b> writes to <b>${hasServer?'sl-data.js':'browser storage'}</b> and the normal game.</small></div><div class="row"><button type="button" class="go" data-tlrun="1">${isLg?'Run League Sim':'Run Match Sim'}</button><button type="button" id="tlRevertBtn">Revert to Last Saved</button><button type="button" id="tlDefaultsBtn">Load Built-in Defaults</button><button type="button" id="tlSaveBtn" class="go">Save as Game Settings</button></div></div>`
     +(TL.msg?`<p class="mute" style="margin:0 0 8px"><b>${esc(TL.msg)}</b></p>`:'')
-    +`<details open><summary>2D Engine Settings</summary><div class="tl-simgrid">${['e2Volume','e2Conv','e2Star','e2StarFin','e2Spread','e2Gap','e2Assist','e2StShot','e2StFeed','e2WingShot','e2AmcShot','e2AmcFeed','e2AmcAssist','e2StAssist','e2Hold','e2Stamina','e2Late','e2Corners','e2Pens'].map(mkFieldBox).join('')}</div></details>`
-    +`<details open><summary>Match Engine, Possession, xG, Scoring &amp; Ratings</summary><div id="tlSimGrid" class="tl-simgrid">${coreKeys.map(mkFieldBox).join('')}</div></details>`
-    +`<details><summary>Position Goal &amp; Assist Weights + Coach / Derby Multipliers</summary>${posHtml}<div class="tl-simgrid">${otherKeys.map(mkFieldBox).join('')}</div></details></section>`
+    +`<details open><summary>Live CM 2D match controls <small class="mute">(read by simulateCM2D; defaults preserve current behaviour)</small></summary><div class="tl-simgrid">${cmKeys.map(mkFieldBox).join('')}</div></details>`
+    +`<details open><summary>Shared match factors, cards &amp; ratings</summary><div id="tlSimGrid" class="tl-simgrid">${liveCoreKeys.map(mkFieldBox).join('')}</div></details>`
+    +`<details><summary>Legacy Poisson / season settings <small class="mute">(not live CM match controls)</small></summary><p class="mute" style="font-size:12px">These old saved fields do not drive simulateCM2D. Use the live CM controls above for realism tests; coach/season fields below still affect career bookkeeping.</p><div class="tl-simgrid">${legacyKeys.map(mkFieldBox).join('')}</div>${posHtml}<div class="tl-simgrid">${otherKeys.map(mkFieldBox).join('')}</div></details>`
+    +`<details><summary>Sandbox settings JSON (copy for your own comparisons)</summary><pre style="white-space:pre-wrap;max-height:260px;overflow:auto;font-size:11px">${esc(JSON.stringify(testSim,null,2))}</pre></details>`
+    +tlPoolHtml()+'</section>'
     +`<div id="tlResults"></div>`;
   tlUpdatePreviewBar();
   renderTestResults();
@@ -486,6 +555,7 @@ function renderTestLab(){
 $('test').onclick=e=>{
   if(!TL)return;
   const md=e.target.closest('[data-tlmode]');if(md){TL.mode=md.dataset.tlmode;renderTestLab();return}
+  const pr=e.target.closest('[data-tlpoolrefresh]');if(pr){if(window.SLPool)Promise.resolve(window.SLPool.init()).then(()=>renderTestLab(),()=>renderTestLab());return}
   const eng=e.target.closest('[data-tleng]');if(eng){TL.engine=eng.dataset.tleng;TL.lastRes=null;TL.prevRes=null;TL.lgLastRes=null;TL.lgPrevRes=null;renderTestLab();return}
   const mp=e.target.closest('[data-tlmap]');if(mp){TL.mapMode=mp.dataset.tlmap;renderTestResults();return}
   const lt=e.target.closest('[data-tllgtab]');if(lt){TL.lgTab=lt.dataset.tllgtab;renderTestResults();return}

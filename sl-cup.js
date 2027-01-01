@@ -90,11 +90,11 @@ function pickCupRest(T,oppAvg,myLead){
   return rest;
 }
 
-function playCupDay(md,applyFatigue){
-  if(!L.cup||md.played)return;
+function _prepCupDay(md,applyFatigue){
   const cup=L.cup,ties=md.type==='prelim'?cup.prelim:cup.rounds[md.round].ties;
   const isFinal=md.type==='round'&&cup.rounds[md.round].neutral;
   const totalLegs=md.type==='prelim'?1:cup.rounds[md.round].legs;
+  const jobs=[];
   for(const tie of ties){
     if(tie.a===null||tie.b===null)continue;
     /* Higher seed (tie.a) hosts Leg 2; lower seed (tie.b) hosts Leg 1 */
@@ -109,11 +109,25 @@ function playCupDay(md,applyFatigue){
     const h2hInfo=getH2HInfo(h,a);
     const rdSz=md.type==='round'?cup.rounds[md.round].size:32;
     const attInfo=computeAttendance(h,a,'cup',{derby:dk,neutral:isFinal,roundSize:rdSz});
-    const r=runMatchSim(h,a,dk,{comp:'cup',neutral:isFinal,needWinner:needW,prior,curse:h2hInfo,crowdAdj:attInfo.crowdAdj,rest:[restH,restA],recordReplay:(h===L.me||a===L.me)});
+    const mid=`${tie.id}-L${md.leg}`;
+    jobs.push({tie,h,a,dk,mult,isFinal,needW,prior,restH,restA,h2hInfo,attInfo,mid});
+  }
+  return jobs;
+}
+function _cupSimOpts(j){
+  return {comp:'cup',neutral:j.isFinal,needWinner:j.needW,prior:j.prior,curse:j.h2hInfo,crowdAdj:j.attInfo.crowdAdj,rest:[j.restH,j.restA],recordReplay:(j.h===L.me||j.a===L.me)};
+}
+function playCupDay(md,applyFatigue,preJobs){
+  if(!L.cup||md.played)return;
+  const cup=L.cup,ties=md.type==='prelim'?cup.prelim:cup.rounds[md.round].ties;
+  const isFinal=md.type==='round'&&cup.rounds[md.round].neutral;
+  const jobs=preJobs||_prepCupDay(md,applyFatigue);
+  for(const j of jobs){
+    const {tie,h,a,dk,mult,needW,prior,restH,restA,h2hInfo,attInfo,mid}=j;
+    const r=j.r||runMatchSim(h,a,dk,_cupSimOpts(j));
     const mdCash=+(attInfo.att*(isFinal?0.000020:(L.teams[h].div===2?0.000013:0.000020))).toFixed(2);
     if(isFinal){L.teams[h].matchdayRev=+((L.teams[h].matchdayRev||0)+mdCash*0.5).toFixed(2);L.teams[a].matchdayRev=+((L.teams[a].matchdayRev||0)+mdCash*0.5).toFixed(2);L.teams[h].budget=+((L.teams[h].budget||0)+mdCash*0.5).toFixed(2);L.teams[a].budget=+((L.teams[a].budget||0)+mdCash*0.5).toFixed(2)}
     else{L.teams[h].matchdayRev=+((L.teams[h].matchdayRev||0)+mdCash).toFixed(2);L.teams[h].budget=+((L.teams[h].budget||0)+mdCash).toFixed(2)}
-    const mid=`${tie.id}-L${md.leg}`;
     const snap=buildCupSnap(h,a,r,dk,mult,isFinal);
     const cupWin=r.home_goals>r.away_goals?h:(r.away_goals>r.home_goals?a:(r.penSO?(r.penSO[0]>r.penSO[1]?h:a):null));
     const curseBroken=!!(h2hInfo.cursed!==null&&cupWin===h2hInfo.cursed);
@@ -121,7 +135,7 @@ function playCupDay(md,applyFatigue){
     snap.curse=h2hInfo.cursed!==null?{cursed:h2hInfo.cursed,streak:h2hInfo.streak,curseType:h2hInfo.curseType,broken:curseBroken}:null;
     snap.att=attInfo;
     const mRec={id:mid,tieId:tie.id,leg:md.leg,h,a,g:[r.home_goals,r.away_goals],et:r.et,penSO:r.penSO,neutral:isFinal,label:md.label,rested:[restH.size,restA.size],att:attInfo,snap};
-    cup.matches[mid]=mRec;cup.events[mid]=r.events;if(r.replay)saveMemReplay(mid,r.replay);{const _pd=r.extStats?packP2D(r.played):null;if(_pd){saveMemP2D(mid,_pd);if(h===L.me||a===L.me)snap.p2d=_pd;}}
+    cup.matches[mid]=mRec;cup.events[mid]=r.events;if(r.replay)saveMemReplay(mid,r.replay);if(r.highlightReels)saveMemHighlights(mid,r.highlightReels);{const _pd=r.extStats?packP2D(r.played):null;if(_pd){saveMemP2D(mid,_pd);if(h===L.me||a===L.me)snap.p2d=_pd;}}
     if(md.leg===1)tie.leg1=mRec;else tie.leg2=mRec;
     if(needW){
       const totH=prior[0]+r.home_goals,totA=prior[1]+r.away_goals;
@@ -174,6 +188,33 @@ function runCupForWeek(w){
   for(const md of L.cup.matchdays){
     if(md.played||md.week>w)continue;
     playCupDay(md,md.week===w);
+    if(md.week<w||sameW>1)clearFatigue(true);
+  }
+}
+/* Parallel version of runCupForWeek: current-week cup ties are prepped on main thread,
+   AI ties run in Web Workers while Your XI tie runs on main thread, then results are applied
+   by playCupDay() in the exact same order/state machine as the synchronous path. */
+async function runCupForWeekAsync(w){
+  if(!L.cup)return;
+  const sameW=L.cup.matchdays.filter(m=>!m.played&&m.week===w).length;
+  for(const md of L.cup.matchdays){
+    if(md.played||md.week>w)continue;
+    const applyFatigue=md.week===w;
+    if(!window.SLPool){
+      playCupDay(md,applyFatigue);
+    }else{
+      const jobs=_prepCupDay(md,applyFatigue);
+      const aiP=[];
+      for(const j of jobs){
+        if(j.h===L.me||j.a===L.me)continue;
+        aiP.push(window.SLPool.simMatch(j.h,j.a,j.dk,_cupSimOpts(j)).then(r=>{j.r=r;}));
+      }
+      for(const j of jobs){
+        if(j.h===L.me||j.a===L.me)j.r=runMatchSim(j.h,j.a,j.dk,_cupSimOpts(j));
+      }
+      await Promise.all(aiP);
+      playCupDay(md,applyFatigue,jobs);
+    }
     if(md.week<w||sameW>1)clearFatigue(true);
   }
 }
@@ -241,7 +282,7 @@ function playD2PlayoffWeek(w){
     else{L.teams[h].matchdayRev=+((L.teams[h].matchdayRev||0)+mdCash).toFixed(2);L.teams[h].budget=+((L.teams[h].budget||0)+mdCash).toFixed(2)}
     const snap={derby:dk,mult,att:attInfo,motm:r.motm,stats:r.stats,statsBase:r.statsBase,pen:r.pen,timeline:r.timeline,ext2d:packExt2D(r.extStats),sides:[h,a].map((ti,si)=>{const T=L.teams[ti],ents=(r.played&&r.played[si]&&r.played[si].entries)||[];const fullLu=T.xi.map((p,idx)=>({id:'f'+idx,n:p.n,r:p.r,p:p.p,at:p.at,src:{r:p.r,p:p.p,form:0},sec:sectorOf(p.at,T.form)}));return{lineup:T.lineup.map(l=>{const pe=ents.find(e=>e.id===l.id);return{n:l.n,at:l.at,r:l.r,eff:+effOf(l).toFixed(1),pts:pe?pe.pts:null}}),missing:T.missing||[],fullSec:sectors({...T,momentum:0,lineup:fullLu},ti===h,dk,neutral)}})};
     applyForm(h,a,r,mult);recordMatchCareer(h,a,r,'d2po',label);applyMomentum(h,a,r,mult,dk,h2hInfo,label);recordH2H(h,a,[r.home_goals,r.away_goals],'d2po',label,r.et,r.penSO,mid);applyDiscipline(h,a,r);updateMatchStrain(h,a,r,false);
-    if(r.replay)saveMemReplay(mid,r.replay);{const _pd=packP2D(r.played);if(_pd){saveMemP2D(mid,_pd);if(h===L.me||a===L.me)snap.p2d=_pd;}}return{id:mid,h,a,g:[r.home_goals,r.away_goals],et:r.et,penSO:r.penSO,label,neutral,att:attInfo,events:r.events,snap};
+    if(r.replay)saveMemReplay(mid,r.replay);if(r.highlightReels)saveMemHighlights(mid,r.highlightReels);{const _pd=packP2D(r.played);if(_pd){saveMemP2D(mid,_pd);if(h===L.me||a===L.me)snap.p2d=_pd;}}return{id:mid,h,a,g:[r.home_goals,r.away_goals],et:r.et,penSO:r.penSO,label,neutral,att:attInfo,events:r.events,snap};
   };
   if(w===47){
     po.sf.forEach((tie,idx)=>{if(!tie.leg1)tie.leg1=runMatch(tie.b,tie.a,false,[0,0],false,'Playoff SF Leg 1',`po-sf${idx}-L1`)});
@@ -304,6 +345,7 @@ function mountMatchPStats(mpd,H,A){
   det.ontoggle=()=>{if(det.open&&!built){built=true;draw()}};
 }
 function saveMemReplay(k,rep){if(!rep||!rep.length)return;window._replays=window._replays||new Map();window._replays.set(k,rep);if(window._replays.size>8)window._replays.delete(window._replays.keys().next().value)}
+function saveMemHighlights(k,reels){if(!reels||!reels.length)return;window._matchHighlights=window._matchHighlights||new Map();window._matchHighlights.set(k,reels);if(window._matchHighlights.size>100)window._matchHighlights.delete(window._matchHighlights.keys().next().value)}
 function stopRep(){if(window._repRaf){cancelAnimationFrame(window._repRaf);window._repRaf=null}window._repPlaying=false}
 function mountReplayViewer(rep,H,A){
   stopRep();
@@ -827,12 +869,7 @@ function renderHeatSvg(heat,H,A,mySide){
   const myN=esc(mySide===1?A.name:H.name);
   return`<h3>Ball Heatmap &amp; Avg Position Touches (${myN} attacks →)</h3><svg viewBox="0 0 ${W} ${Hgt}" style="width:100%;max-width:560px;height:auto;display:block;margin:auto;background:var(--grass);border:2px solid #e6b800;border-radius:6px">${cells}<rect x="4" y="4" width="${W-8}" height="${Hgt-8}" fill="none" stroke="#ffffff66" stroke-width="1.5"/><line x1="${W/2}" y1="4" x2="${W/2}" y2="${Hgt-4}" stroke="#ffffff66" stroke-width="1.5"/><circle cx="${W/2}" cy="${Hgt/2}" r="42" fill="none" stroke="#ffffff66" stroke-width="1.5"/><rect x="4" y="${(12.4/65*Hgt).toFixed(1)}" width="${(16.5/100*W-4).toFixed(1)}" height="${(40.2/65*Hgt).toFixed(1)}" fill="none" stroke="#ffffff66" stroke-width="1.5"/><rect x="${(83.5/100*W).toFixed(1)}" y="${(12.4/65*Hgt).toFixed(1)}" width="${(16.5/100*W-4).toFixed(1)}" height="${(40.2/65*Hgt).toFixed(1)}" fill="none" stroke="#ffffff66" stroke-width="1.5"/>${dots}</svg><p class="mute" style="margin:4px 0 0;font-size:12px;text-align:center">Yellow heat = ball zone share · Red circles = ${myN} average touch spot per role (hover for exact %).</p>`;
 }
-function playWeek(w,opts={}){
-  if(!L||w<0||w>=L.fx.length)return;
-  const hw=L.halfEndW!==undefined?L.halfEndW:23;
-  if(!L.winterDone&&w>hw)return;
-  L.weekDone=L.weekDone||{};
-  if(L.weekDone[w])return;
+function runWeekPreamble(w){
   const isBreak=L.fx.length>=50&&INT_BREAKS.has(w);
   if(isBreak){
     for(const t of L.teams){
@@ -842,18 +879,28 @@ function playWeek(w,opts={}){
     }
   }
   runTrainingInjuries(w,isBreak);
-  if(!isBreak)runCupForWeek(w);
+  return isBreak;
+}
+function playWeek(w,opts={}){
+  if(!L||w<0||w>=L.fx.length)return;
+  const hw=L.halfEndW!==undefined?L.halfEndW:23;
+  if(!L.winterDone&&w>hw)return;
+  L.weekDone=L.weekDone||{};
+  if(L.weekDone[w])return;
+  const isBreak=opts.skipPreamble?(L.fx.length>=50&&INT_BREAKS.has(w)):runWeekPreamble(w);
+  if(!isBreak&&!opts.cupDone)runCupForWeek(w);
   const champSet1=new Set(),lowSet=computeLowStakesSet(w,1,champSet1),curTb=standings(1),topSet=new Set(curTb.slice(0,5).map(x=>x.i)),midSet=new Set(curTb.slice(5,Math.max(5,curTb.length-4)).map(x=>x.i)),done=[];
   const ranks1=new Map(),lead1=curTb.length?curTb[0].Pts:0;curTb.forEach((r,idx)=>ranks1.set(r.i,{pos:idx+1,pts:r.Pts,leadPts:lead1}));
   for(const[h,a]of L.fx[w]){const k=`${w}-${h}-${a}`;if(L.results[k])continue;
-    const restH=pickLeagueRest(L.teams[h],h,champSet1.has(h),lowSet.has(h)),restA=pickLeagueRest(L.teams[a],a,champSet1.has(a),lowSet.has(a));
+    const _pm=(window._pfMeta&&window._pfMeta.get(k))||null;
+    const restH=_pm?_pm.restH:pickLeagueRest(L.teams[h],h,champSet1.has(h),lowSet.has(h)),restA=_pm?_pm.restA:pickLeagueRest(L.teams[a],a,champSet1.has(a),lowSet.has(a));
     matchPrep(L.teams[h],h,'league',{rest:restH});matchPrep(L.teams[a],a,'league',{rest:restA});
-    const dk=derbyOf(h,a),mult=dk==='big'?SIM.derbyBigMult:dk==='small'?SIM.derbySmallMult:1;
-    const h2hInfo=getH2HInfo(h,a);
-    const attInfo=computeAttendance(h,a,'league',{week:w,derby:dk,topSet,midSet,lowSet,champLocked:champSet1,ranks:ranks1});
+    const dk=_pm?_pm.dk:derbyOf(h,a),mult=_pm?_pm.mult:(dk==='big'?SIM.derbyBigMult:dk==='small'?SIM.derbySmallMult:1);
+    const h2hInfo=_pm?_pm.h2hInfo:getH2HInfo(h,a);
+    const attInfo=_pm?_pm.attInfo:computeAttendance(h,a,'league',{week:w,derby:dk,topSet,midSet,lowSet,champLocked:champSet1,ranks:ranks1});
     L.att=L.att||{};L.att[k]=attInfo;recordLeagueAtt(h,attInfo);
     const mdCash=+(attInfo.att*(L.teams[h].div===2?0.000009:0.000020)).toFixed(2);L.teams[h].matchdayRev=+((L.teams[h].matchdayRev||0)+mdCash).toFixed(2);L.teams[h].budget=+((L.teams[h].budget||0)+mdCash).toFixed(2);
-    const r=runMatchSim(h,a,dk,{comp:'league',curse:h2hInfo,lowStakes:[lowSet.has(h),lowSet.has(a)],crowdAdj:attInfo.crowdAdj,rest:[restH,restA],recordReplay:(h===L.me||a===L.me)});L.results[k]=[r.home_goals,r.away_goals];L.events[k]=r.events;if(r.replay)saveMemReplay(k,r.replay);
+    const r=(window._pfRes&&window._pfRes.has(k))?window._pfRes.get(k):runMatchSim(h,a,dk,{comp:'league',curse:h2hInfo,lowStakes:[lowSet.has(h),lowSet.has(a)],crowdAdj:attInfo.crowdAdj,rest:[restH,restA],recordReplay:(h===L.me||a===L.me)});L.results[k]=[r.home_goals,r.away_goals];L.events[k]=r.events;if(r.replay)saveMemReplay(k,r.replay);if(r.highlightReels)saveMemHighlights(k,r.highlightReels);
     const lgWin=r.home_goals>r.away_goals?h:(r.away_goals>r.home_goals?a:null);
     const curseBroken=!!(h2hInfo.cursed!==null&&lgWin===h2hInfo.cursed);
     L.gk=L.gk||{};L.gk[k]=[L.teams[h].lineup.find(l=>l.at==='GK')?.n,L.teams[a].lineup.find(l=>l.at==='GK')?.n];
@@ -928,15 +975,16 @@ function playWeek(w,opts={}){
     const ranks2=new Map(),lead2=d2Tb.length?d2Tb[0].Pts:0;d2Tb.forEach((r,idx)=>ranks2.set(r.i,{pos:idx+1,pts:r.Pts,leadPts:lead2}));
     for(const[h,a]of L.d2Fx[w]){
       const k=`${w}-${h}-${a}`;if(L.d2Results[k])continue;
-      const restH=pickLeagueRest(L.teams[h],h,champSet2.has(h),d2Low.has(h)),restA=pickLeagueRest(L.teams[a],a,champSet2.has(a),d2Low.has(a));
+      const _pm=(window._pfMeta&&window._pfMeta.get(k))||null;
+      const restH=_pm?_pm.restH:pickLeagueRest(L.teams[h],h,champSet2.has(h),d2Low.has(h)),restA=_pm?_pm.restA:pickLeagueRest(L.teams[a],a,champSet2.has(a),d2Low.has(a));
       matchPrep(L.teams[h],h,'league',{rest:restH});matchPrep(L.teams[a],a,'league',{rest:restA});
-      const dk=derbyOf(h,a),mult=dk==='big'?SIM.derbyBigMult:dk==='small'?SIM.derbySmallMult:1;
-      const h2hInfo=getH2HInfo(h,a),attInfo=computeAttendance(h,a,'league',{week:w,derby:dk,topSet:d2Top,midSet:d2Mid,lowSet:d2Low,champLocked:champSet2,ranks:ranks2});
+      const dk=_pm?_pm.dk:derbyOf(h,a),mult=_pm?_pm.mult:(dk==='big'?SIM.derbyBigMult:dk==='small'?SIM.derbySmallMult:1);
+      const h2hInfo=_pm?_pm.h2hInfo:getH2HInfo(h,a),attInfo=_pm?_pm.attInfo:computeAttendance(h,a,'league',{week:w,derby:dk,topSet:d2Top,midSet:d2Mid,lowSet:d2Low,champLocked:champSet2,ranks:ranks2});
       L.d2Att[k]=attInfo;recordLeagueAtt(h,attInfo);
       const mdCash=+(attInfo.att*0.000009).toFixed(2);
       L.teams[h].matchdayRev=+((L.teams[h].matchdayRev||0)+mdCash).toFixed(2);L.teams[h].budget=+((L.teams[h].budget||0)+mdCash).toFixed(2);
-      const r=runMatchSim(h,a,dk,{comp:'d2',curse:h2hInfo,crowdAdj:attInfo.crowdAdj,rest:[restH,restA],recordReplay:(h===L.me||a===L.me)});
-      L.d2Results[k]=[r.home_goals,r.away_goals];L.d2Events[k]=r.events;if(r.replay)saveMemReplay(k,r.replay);
+      const r=(window._pfRes&&window._pfRes.has(k))?window._pfRes.get(k):runMatchSim(h,a,dk,{comp:'d2',curse:h2hInfo,crowdAdj:attInfo.crowdAdj,rest:[restH,restA],recordReplay:(h===L.me||a===L.me)});
+      L.d2Results[k]=[r.home_goals,r.away_goals];L.d2Events[k]=r.events;if(r.replay)saveMemReplay(k,r.replay);if(r.highlightReels)saveMemHighlights(k,r.highlightReels);
       L.d2Gk[k]=[L.teams[h].lineup.find(l=>l.at==='GK')?.n,L.teams[a].lineup.find(l=>l.at==='GK')?.n];
       L.d2Snap[k]={derby:dk,mult,att:attInfo,motm:r.motm,stats:r.stats,statsBase:r.statsBase,pen:r.pen,timeline:r.timeline,ext2d:packExt2D(r.extStats),sides:[h,a].map((ti,si)=>{const T=L.teams[ti],ents=(r.played&&r.played[si]&&r.played[si].entries)||[];return{lineup:T.lineup.map(l=>{const pe=ents.find(e=>e.id===l.id);return{n:l.n,at:l.at,r:l.r,eff:+effOf(l).toFixed(1),pts:pe?pe.pts:null}}),missing:T.missing||[],fullSec:sectors(T,ti===h,dk)}})};
       {const _pd=r.extStats?packP2D(r.played):null;if(_pd){saveMemP2D(k,_pd);if(h===L.me||a===L.me)L.d2Snap[k].p2d=_pd;}}
@@ -1001,6 +1049,8 @@ function showMatch(k,cupM,div=1){
   }).join('');
   const h2hHtml=`<h3>Previous meetings (${h2hList.length})</h3>`+(h2hList.length?`<p class="mute" style="margin:0 0 6px">${esc(H.name)} <b>${wH}W</b> · <b>${dr}D</b> · <b>${wA}W</b> ${esc(A.name)} (all seasons, League &amp; Cup)</p><div class="list" style="max-height:190px;margin-top:0">${h2hRows}</div>`:'<p class="mute" style="margin:0 0 6px">No previous meetings between these two teams yet.</p>');
   const gl=ev.filter(e=>!e.type),sb=ev.filter(e=>e.type==='sub'),cd=ev.filter(e=>e.type==='yellow'||e.type==='second_yellow'||e.type==='red_card'||e.type==='injury');
+  const _matchKey=cupM?cupM.id:k,_goalReels=(window._matchHighlights&&window._matchHighlights.get(_matchKey))||[];
+  const _goalClipHtml=_goalReels.length?`<details data-cm-clips style="margin-top:8px"><summary><b>Goal Clips</b> <small class="mute">(${_goalReels.length} exact CM tapes · RAM only)</small></summary><div class="row" style="margin-top:6px;gap:6px">${_goalReels.map((r,i)=>`<button type="button" class="chip" data-cm-clip="${i}">Goal ${i+1} · ${esc(r.goalMinute||'?')}′</button>`).join('')}</div></details>`:'';
   const pc=Math.round(s.share[0]*100),f1=n=>n.toFixed(1);
   const row=(label,x,y,fx,fy)=>`<div class="st"><b>${fx}</b><div><small>${label}</small><div class="bar"><i style="width:${x/((x+y)||1)*100}%"></i></div></div><b>${fy}</b></div>`;
   const nm=e=>esc(e.team==='home'?H.name:A.name),uSd=(side,pn)=>uidFor(side?a:h,pn),uEv=(e,pn)=>uSd(e.team==='away'?1:0,pn);
@@ -1050,13 +1100,14 @@ function showMatch(k,cupM,div=1){
    +(sn&&sn.motm?`<p style="text-align:center;margin:8px 0 0"><span class="tag" style="color:#b45309;border-color:#d9770688;background:#d9770618">⭐ Man of the Match: ${pBtn(sn.motm.name,sn.motm.uid||uSd(sn.motm.side,sn.motm.name))} (${esc(sn.motm.side?A.name:H.name)}, ${sn.motm.pts.toFixed(1)}/10)</span></p>`:'')
    +'<h3>Team comparison</h3>'+['GK','DEF','MID','ATT'].map(k=>row(k,s.sec[0][k],s.sec[1][k],f1(s.sec[0][k]),f1(s.sec[1][k]))).join('')+row('Coach',coachOvr(H.coach),coachOvr(A.coach),coachOvr(H.coach),coachOvr(A.coach))
    +'<p class="mute" style="margin:4px 0 0">Team ratings include home advantage, formation, form, momentum, absences and in-match penalties. A coach\'s rating starts the season at their starting rating and drifts with results.</p>'
-   +renderMomChart(sn,H,A,gl,cd)+((()=>{const rk=cupM?cupM.id:k,rp=window._replays&&window._replays.get(rk);return rp&&rp.length?`<details id="repWrap" style="margin-top:8px"><summary><b>2D/2.5D Replay &amp; Coordinate Log</b> <small class="mute">(${rp.length} frames · RAM only · ball height z)</small></summary><div class="row" style="margin:6px 0;gap:6px"><button type="button" id="repPlay" class="chip">Play</button><select id="repSpd" style="padding:2px 6px"><option value="1">1x</option><option value="2" selected>2x</option><option value="4">4x</option><option value="8">8x</option></select><input type="range" id="repScr" min="0" max="${rp.length-1}" value="0" style="flex:1"></div><div id="repInfo" class="mute" style="font-size:12px;margin-bottom:4px"></div><canvas id="repCvs" width="560" height="364" style="width:100%;max-width:560px;height:auto;display:block;margin:auto;border:2px solid #e6b800;border-radius:6px"></canvas><div id="repLog" style="height:150px;overflow:auto;font-size:11.5px;margin-top:6px;padding:4px 6px;background:var(--soft);border:1px solid var(--line);border-radius:4px"></div></details>`:''})())
+   +renderMomChart(sn,H,A,gl,cd)+_goalClipHtml+((()=>{const rk=cupM?cupM.id:k,rp=window._replays&&window._replays.get(rk);return rp&&rp.length?`<details id="repWrap" style="margin-top:8px"><summary><b>2D/2.5D Replay &amp; Coordinate Log</b> <small class="mute">(${rp.length} frames · RAM only · ball height z)</small></summary><div class="row" style="margin:6px 0;gap:6px"><button type="button" id="repPlay" class="chip">Play</button><select id="repSpd" style="padding:2px 6px"><option value="1">1x</option><option value="2" selected>2x</option><option value="4">4x</option><option value="8">8x</option></select><input type="range" id="repScr" min="0" max="${rp.length-1}" value="0" style="flex:1"></div><div id="repInfo" class="mute" style="font-size:12px;margin-bottom:4px"></div><canvas id="repCvs" width="560" height="364" style="width:100%;max-width:560px;height:auto;display:block;margin:auto;border:2px solid #e6b800;border-radius:6px"></canvas><div id="repLog" style="height:150px;overflow:auto;font-size:11.5px;margin-top:6px;padding:4px 6px;background:var(--soft);border:1px solid var(--line);border-radius:4px"></div></details>`:''})())
    +(()=>{const tc=ev.filter(e=>e.type==='style'||e.type==='formation');return tc.length?'<h3>Tactical changes</h3>'+tc.map(e=>e.type==='formation'?`<div class="ev"><b>${e.minute}\u2032</b> ${nm(e)}: Formation ${esc(e.from)} \u2192 <b>${esc(e.to)}</b>${e.why?` <small>(${esc(e.why)})</small>`:''}</div>`:`<div class="ev"><b>${e.minute}\u2032</b> ${nm(e)}: ${PLAY_STYLES[e.from]?PLAY_STYLES[e.from].label:e.from} \u2192 <b>${PLAY_STYLES[e.to]?PLAY_STYLES[e.to].label:e.to}</b>${e.why?` <small>(${esc(e.why)})</small>`:''}</div>`).join(''):''})()
    +h2hHtml
    +xiHtml+((()=>{const _rk=cupM?cupM.id:k,_mp=(sn&&sn.p2d)||(window._matchPStats&&window._matchPStats.get(_rk));return _mp?`<details id="mpstWrap" style="margin-top:8px"><summary><b>Detailed Player Match Stats (Sortable)</b> <small class="mute">(Passes, Acc%, Dribbles, Tackles, Interceptions, Aerials, Blocks, Saves)</small></summary><div id="mpstBody"></div></details>`:''})())
    +(g?'<h3>Goals</h3>'+(gl.length?gl.map(e=>`<div class="ev"><b>${e.minute}′${e.et?' <small>(ET)</small>':''}</b> ${pBtn(e.scorer_name,uEv(e,e.scorer_name))} <small>${e.body==='header'?'header, ':e.body==='penalty'?'pen, ':e.body==='fk'?'free kick, ':''}${e.assister_name?'assist: '+pBtn(e.assister_name,uEv(e,e.assister_name)):'no assist'}, ${nm(e)}</small></div>`).join(''):'<div class="mute">No goals.</div>')+(sb.length?'<h3>Substitutions</h3>'+sb.map(e=>`<div class="ev"><b>${e.minute}′</b> ${pBtn(e.player_in,uEv(e,e.player_in))} <small>on for ${pBtn(e.player_out,uEv(e,e.player_out))}, ${nm(e)}</small></div>`).join(''):'')+(cd.length?'<h3>Cards &amp; injuries</h3>'+cd.map(e=>`<div class="ev"><b>${e.minute}′</b> ${pBtn(e.player||e.player_in||'',uEv(e,e.player||e.player_in||''))} <small>${e.type==='yellow'?'yellow card':e.type==='second_yellow'?'second yellow — sent off, banned next match':e.type==='red_card'?'straight red — sent off, banned next match':'injured — out for '+e.dur+' match'+(e.dur>1?'es':'')+(e.player_in?', replaced by '+pBtn(e.player_in,uEv(e,e.player_in)):'')}, ${nm(e)}</small></div>`).join(''):''):'')
    +'<div class="row" style="margin-top:12px"><button data-close>Close</button></div></div>';
   $('mdlg').showModal();{const _rk2=cupM?cupM.id:k,_mp2=(sn&&sn.p2d)||(window._matchPStats&&window._matchPStats.get(_rk2));window._activeMpd=_mp2||null;if(_mp2)mountMatchPStats(_mp2,H,A);}{const _rk=cupM?cupM.id:k,_rp=window._replays&&window._replays.get(_rk);if(_rp&&_rp.length)mountReplayViewer(_rp,H,A);}
+  const _clipBox=$('mdlg').querySelector('[data-cm-clips]');if(_clipBox)_clipBox.onclick=e=>{const b=e.target.closest('[data-cm-clip]');if(!b)return;const reel=_goalReels[+b.dataset.cmClip];if(reel)openLiveCMOverlay(reel,H,A,window._activeMpd)};
 }
 let mdDownOut=false;
 $('mdlg').onmousedown=e=>{mdDownOut=e.target===$('mdlg')};
@@ -1067,20 +1118,80 @@ $('games').onclick=e=>{
   const b=e.target.closest('[data-m]');if(b){const pts=b.dataset.m.split('|');if(pts.length===2)showMatch(pts[1],null,+pts[0]);else showMatch(b.dataset.m)}
 };
 if($('divTabs'))$('divTabs').onclick=e=>{const b=e.target.closest('[data-divv]');if(b){L.divView=+b.dataset.divv;drawLeague()}};
-$('simWeek').onclick=()=>{playWeek(L.w,{auto:false});drawLeague();drawCup();if(L._pendingMgrRetire){const msg=L._pendingMgrRetire;L._pendingMgrRetire=null;openHireManagerDialog(msg)}};
+$('simWeek').onclick=async()=>{if(!L||_simBusy)return;await runWeeksAsync(L.w,L.w,false,false);if(L._pendingMgrRetire){const msg=L._pendingMgrRetire;L._pendingMgrRetire=null;openHireManagerDialog(msg)}};
 $('nextUnplayed').onclick=()=>{const i=[...Array(L.fx.length).keys()].find(idx=>idx>L.w&&!(L.weekDone&&L.weekDone[idx]));const j=i>=0?i:[...Array(L.fx.length).keys()].find(idx=>!(L.weekDone&&L.weekDone[idx]));if(j>=0){L.w=j;drawLeague()}};
+/* Prepares all D1 + D2 league fixtures for week w on the main thread WITHOUT consuming
+   suspensions/injuries (matchPrep dry) or applying results, and records attendance/crowd/rest
+   metadata so playWeek() later reproduces the exact same match inputs. */
+function prepWeekLeagueJobs(w){
+  const jobs=[];
+  const champSet1=new Set(),lowSet=computeLowStakesSet(w,1,champSet1),curTb=standings(1),topSet=new Set(curTb.slice(0,5).map(x=>x.i)),midSet=new Set(curTb.slice(5,Math.max(5,curTb.length-4)).map(x=>x.i));
+  const ranks1=new Map(),lead1=curTb.length?curTb[0].Pts:0;curTb.forEach((r,idx)=>ranks1.set(r.i,{pos:idx+1,pts:r.Pts,leadPts:lead1}));
+  for(const[h,a]of L.fx[w]){
+    const k=`${w}-${h}-${a}`;if(L.results[k])continue;
+    const restH=pickLeagueRest(L.teams[h],h,champSet1.has(h),lowSet.has(h)),restA=pickLeagueRest(L.teams[a],a,champSet1.has(a),lowSet.has(a));
+    matchPrep(L.teams[h],h,'league',{rest:restH,dry:true});matchPrep(L.teams[a],a,'league',{rest:restA,dry:true});
+    const dk=derbyOf(h,a),mult=dk==='big'?SIM.derbyBigMult:dk==='small'?SIM.derbySmallMult:1;
+    const h2hInfo=getH2HInfo(h,a);
+    const attInfo=computeAttendance(h,a,'league',{week:w,derby:dk,topSet,midSet,lowSet,champLocked:champSet1,ranks:ranks1});
+    jobs.push({k,h,a,dk,meta:{restH,restA,dk,mult,h2hInfo,attInfo},
+      simOpts:{comp:'league',curse:h2hInfo,lowStakes:[lowSet.has(h),lowSet.has(a)],crowdAdj:attInfo.crowdAdj,rest:[restH,restA],recordReplay:(h===L.me||a===L.me)}});
+  }
+  if(L.hasD2&&L.d2Fx&&L.d2Fx[w]&&L.d2Fx[w].length){
+    const d2Tb=standings(2),champSet2=new Set(),d2Low=computeLowStakesSet(w,2,champSet2),d2Top=new Set(d2Tb.slice(0,6).map(x=>x.i)),d2Mid=new Set(d2Tb.slice(6,Math.max(6,d2Tb.length-4)).map(x=>x.i));
+    const ranks2=new Map(),lead2=d2Tb.length?d2Tb[0].Pts:0;d2Tb.forEach((r,idx)=>ranks2.set(r.i,{pos:idx+1,pts:r.Pts,leadPts:lead2}));
+    for(const[h,a]of L.d2Fx[w]){
+      const k=`${w}-${h}-${a}`;if(L.d2Results[k])continue;
+      const restH=pickLeagueRest(L.teams[h],h,champSet2.has(h),d2Low.has(h)),restA=pickLeagueRest(L.teams[a],a,champSet2.has(a),d2Low.has(a));
+      matchPrep(L.teams[h],h,'league',{rest:restH,dry:true});matchPrep(L.teams[a],a,'league',{rest:restA,dry:true});
+      const dk=derbyOf(h,a),mult=dk==='big'?SIM.derbyBigMult:dk==='small'?SIM.derbySmallMult:1;
+      const h2hInfo=getH2HInfo(h,a),attInfo=computeAttendance(h,a,'league',{week:w,derby:dk,topSet:d2Top,midSet:d2Mid,lowSet:d2Low,champLocked:champSet2,ranks:ranks2});
+      jobs.push({k,h,a,dk,meta:{restH,restA,dk,mult,h2hInfo,attInfo},
+        simOpts:{comp:'d2',curse:h2hInfo,crowdAdj:attInfo.crowdAdj,rest:[restH,restA],recordReplay:(h===L.me||a===L.me)}});
+    }
+  }
+  return jobs;
+}
 let _simBusy=false;
 const uiYield=()=>new Promise(r=>setTimeout(r,0));
-async function runWeeksAsync(startW,endW,openWinterAfter){
+async function runWeeksAsync(startW,endW,openWinterAfter,auto=true){
   if(!L||_simBusy)return;
   _simBusy=true;
   const btns=['simAll','cupSimAll','simWeek','cupSimWeek','cupNextBtn'].map(id=>$(id)).filter(Boolean);
   btns.forEach(b=>b.disabled=true);
   try{
     let _t0=performance.now();
+    let _poolOk=false;
+    if(window.SLPool){try{_poolOk=!!(await window.SLPool.init());}catch(_){_poolOk=false;}}
     for(let w=startW;w<=endW;w++){
       if(!(L.weekDone&&L.weekDone[w])){
-        playWeek(w,{auto:true});
+        if(_poolOk&&window.SLPool&&window.SLPool.ready){
+          const _ps=window.SLPool.stats||{},_pLbl=`Playing W${w+1}/${endW+1} (${window.SLPool.size} workers · ${_ps.workerHits||0} hits / ${_ps.mainFallbacks||0} fallbacks)...`;
+          if($('simAll'))$('simAll').textContent=_pLbl;if($('cupSimAll'))$('cupSimAll').textContent=_pLbl;
+          await uiYield();
+          window._pfRes=new Map();window._pfMeta=new Map();
+          try{
+            // 1. Break decay + training injuries (main thread, in exact sync order)
+            const _isBreak=runWeekPreamble(w);
+            // 2. Cup matchdays for this week (before league!), parallel inside each matchday
+            if(!_isBreak)await runCupForWeekAsync(w);
+            // 3. Precompute all D1 + D2 fixtures with real attendance/crowd/form inputs
+            const _jobs=prepWeekLeagueJobs(w);
+            for(const j of _jobs)window._pfMeta.set(j.k,j.meta);
+            // 4. Launch AI matches on workers, run Your XI matches on main thread concurrently
+            const _aiP=[];
+            for(const j of _jobs){
+              if(j.h===L.me||j.a===L.me)continue;
+              _aiP.push(window.SLPool.simMatch(j.h,j.a,j.dk,j.simOpts).then(r=>{window._pfRes.set(j.k,r);}));
+            }
+            for(const j of _jobs){
+              if(j.h===L.me||j.a===L.me)window._pfRes.set(j.k,runMatchSim(j.h,j.a,j.dk,j.simOpts));
+            }
+            await Promise.all(_aiP);
+            // 5. Apply exact same post-match pipeline as playWeek()
+            playWeek(w,{auto,skipPreamble:true,cupDone:true});
+          }finally{window._pfRes=null;window._pfMeta=null;}
+        }else{playWeek(w,{auto});}
         if(performance.now()-_t0>40){
           const lbl=`Playing W${w+1}/${endW+1}...`;
           if($('simAll'))$('simAll').textContent=lbl;
@@ -1100,7 +1211,7 @@ $('simAll').onclick=()=>{
   if(!L.winterDone)runWeeksAsync(0,hw,true);
   else runWeeksAsync(hw+1,L.fx.length-1,false);
 };
-$('cupSimWeek').onclick=()=>{const nxt=[...Array(L.fx.length).keys()].find(idx=>!(L.weekDone&&L.weekDone[idx]));const w=L.fx[L.w].every(([h,a])=>L.results[`${L.w}-${h}-${a}`])?(nxt>=0?nxt:L.w):L.w;playWeek(w,{auto:false});L.w=w;drawLeague();drawCup();if(L._pendingMgrRetire){const msg=L._pendingMgrRetire;L._pendingMgrRetire=null;openHireManagerDialog(msg)}};
+$('cupSimWeek').onclick=async()=>{if(!L||_simBusy)return;const nxt=[...Array(L.fx.length).keys()].find(idx=>!(L.weekDone&&L.weekDone[idx]));const w=L.fx[L.w].every(([h,a])=>L.results[`${L.w}-${h}-${a}`])?(nxt>=0?nxt:L.w):L.w;await runWeeksAsync(w,w,false,false);L.w=w;drawLeague();drawCup();if(L._pendingMgrRetire){const msg=L._pendingMgrRetire;L._pendingMgrRetire=null;openHireManagerDialog(msg)}};
 $('cupSimAll').onclick=()=>{$('simAll').click()};
 $('cupNextBtn').onclick=()=>{if(!L.cup||_simBusy)return;const md=L.cup.matchdays.find(m=>!m.played);if(!md)return;const hw=L.halfEndW!==undefined?L.halfEndW:23;if(!L.winterDone&&md.week>hw)runWeeksAsync(0,hw,true);else runWeeksAsync(0,md.week,false)};
 $('cupWeekNote').onclick=e=>{if(e.target.closest('[data-gocup]')){drawCup();show('Cup')}};
@@ -1177,7 +1288,7 @@ function openLiveCMOverlay(rep,H,A,mpd){
       <select id="cmSpd"><option value="1">1x (IRL)</option><option value="2">2x</option><option value="4" selected>4x</option><option value="8">8x</option><option value="16">16x</option><option value="32">32x</option></select>
       <input type="range" id="cmScr" min="0" max="${n-1}" value="0" style="width:200px">
       <button id="cmFeet" class="act">Feet: ON</button>
-      <button id="cmNames">Names: Active</button>
+      <button id="cmNames">Names: All</button>
       <button id="cmPrevG">◀ Goal</button>
       <button id="cmNextG">Goal ▶</button>
       <button id="cmNextH">Highlight ▶</button>
@@ -1205,7 +1316,7 @@ function openLiveCMOverlay(rep,H,A,mpd){
   const W=cvs.width,Hgt=cvs.height,PX=32,PY=30,PW=W-PX*2,PH=Hgt-PY*2,PW_M=100,PH_M=65,GY=32.5,G_TOP=28.84,G_BOT=36.16;
   const sx=x=>PX+x/PW_M*PW,sy=y=>PY+y/PH_M*PH,sr=r=>r/PW_M*PW;
   const angMem=new Float32Array(22);
-  let fIdx=0,lastTs=0,speed=4,playing=true,showFeet=true,showNames=0,statsOpen=false,statsTab='H',sortCol=7,sortDir=-1,lastEvCnt=-1,alive=true,rafId=null,inIntro=true,introT=0;
+  let fIdx=0,lastTs=0,speed=4,playing=true,showFeet=true,showNames=1,statsOpen=false,statsTab='H',sortCol=7,sortDir=-1,lastEvCnt=-1,alive=true,rafId=null,inIntro=true,introT=0;
   const baseMeta=rep.meta||{},mCache={};for(let k=0;k<22;k++)if(baseMeta[k])mCache[k]=baseMeta[k].slice();
   let lastSubF=-1;
   const syncMeta=f=>{
@@ -1251,16 +1362,19 @@ function openLiveCMOverlay(rep,H,A,mpd){
     const i=cl(Math.floor(fi),0,n-1),j=Math.min(n-1,i+1),t=cl(fi-i,0,1);
     const ba=isFlat?i*STR:0,bb=isFlat?j*STR:0,a=isFlat?frames:frames[i],b=isFlat?frames:frames[j];
     const half2=(a[ba+48]&1)!==0,own=a[ba+47];
-    const bx=lr(a[ba+44]/10,b[bb+44]/10,t),by=lr(a[ba+45]/10,b[bb+45]/10,t),bz=lr(a[ba+46]/100,b[bb+46]/100,t);
+    const bax=a[ba+44]/10,bay=a[ba+45]/10,bbx=b[bb+44]/10,bby=b[bb+45]/10;
+    const ballJump=Math.hypot(bbx-bax,bby-bay)>12;
+    const bx=ballJump?(t<0.5?bax:bbx):lr(bax,bbx,t),by=ballJump?(t<0.5?bay:bby):lr(bay,bby,t),bz=lr(a[ba+46]/100,b[bb+46]/100,t);
     drawPitch(half2);
     const hXs=[],aXs=[],mNow=syncMeta(i);
     const pR=10.5;
     for(let k=0;k<22;k++){
       const o=k*2;if(a[ba+o]<-900)continue;
       const x0=a[ba+o]/10,y0=a[ba+o+1]/10,x1=b[bb+o]>-900?b[bb+o]/10:x0,y1=b[bb+o]>-900?b[bb+o+1]/10:y0;
-      const x=lr(x0,x1,t),y=lr(y0,y1,t);
+      const playerJump=Math.hypot(x1-x0,y1-y0)>4;
+      const x=playerJump?(t<0.5?x0:x1):lr(x0,x1,t),y=playerJump?(t<0.5?y0:y1):lr(y0,y1,t);
       if(k<11)hXs.push(x);else aXs.push(x);
-      const tA=Math.hypot(x1-x0,y1-y0)>0.03?Math.atan2(y1-y0,x1-x0):Math.atan2(by-y,bx-x);
+      const tA=playerJump?Math.atan2(by-y,bx-x):(Math.hypot(x1-x0,y1-y0)>0.03?Math.atan2(y1-y0,x1-x0):Math.atan2(by-y,bx-x));
       angMem[k]=lerpA(angMem[k],tA,0.35);
     }
     hXs.sort((u,v)=>u-v);aXs.sort((u,v)=>u-v);
@@ -1270,7 +1384,8 @@ function openLiveCMOverlay(rep,H,A,mpd){
     for(let k=0;k<22;k++){
       const o=k*2;if(a[ba+o]<-900)continue;
       const x0=a[ba+o]/10,y0=a[ba+o+1]/10,x1=b[bb+o]>-900?b[bb+o]/10:x0,y1=b[bb+o]>-900?b[bb+o+1]/10:y0;
-      const x=lr(x0,x1,t),y=lr(y0,y1,t),m=mNow[k]||[k<11?0:1,0,k+1,'',''];
+      const playerJump=Math.hypot(x1-x0,y1-y0)>4;
+      const x=playerJump?(t<0.5?x0:x1):lr(x0,x1,t),y=playerJump?(t<0.5?y0:y1):lr(y0,y1,t),m=mNow[k]||[k<11?0:1,0,k+1,'',''];
       const sd=m[0],isGK=m[1]===1,cx=sx(x),cy=sy(y),c1=kits[sd][0],c2=kits[sd][1];
       ctx.fillStyle='rgba(0,0,0,0.34)';ctx.beginPath();ctx.ellipse(cx+1.2,cy+2.6,pR*0.95,pR*0.55,0,0,Math.PI*2);ctx.fill();
       if(showFeet)for(const sg of[-0.62,0.62]){const fx=cx+Math.cos(angMem[k]+sg)*(pR+2.2),fy=cy+Math.sin(angMem[k]+sg)*(pR+2.2);ctx.fillStyle='#0f172a';ctx.beginPath();ctx.arc(fx,fy,2.8,0,Math.PI*2);ctx.fill();ctx.fillStyle='#f8fafc';ctx.beginPath();ctx.arc(fx,fy,1.5,0,Math.PI*2);ctx.fill()}
@@ -1287,8 +1402,10 @@ function openLiveCMOverlay(rep,H,A,mpd){
     }
     const pxb=sx(bx),pyb=sy(by),br=4.8+bz*0.58;
     ctx.fillStyle=`rgba(0,0,0,${Math.max(0.16,0.52-bz*0.065)})`;ctx.beginPath();ctx.ellipse(pxb+bz*1.3,pyb+bz*1.8,Math.max(2.4,br*0.85-bz*0.25),Math.max(1.6,br*0.55-bz*0.15),0,0,Math.PI*2);ctx.fill();
-    const _fl=a[ba+48],_bdx=b[bb+44]/10-a[ba+44]/10,_bdy=b[bb+45]/10-a[ba+45]/10,_bsp=Math.hypot(_bdx,_bdy);if(_bsp>0.45){for(let tr=1;tr<=2;tr++){ctx.fillStyle=`rgba(250,204,21,${0.34-tr*0.11})`;ctx.beginPath();ctx.arc(sx(bx-_bdx*tr*0.45),sy(by-_bdy*tr*0.45)-bz*5.5,br*(1-tr*0.18),0,Math.PI*2);ctx.fill()}}if((_fl&2)!==0&&own<0){ctx.strokeStyle='rgba(250,204,21,0.75)';ctx.lineWidth=1.8;ctx.beginPath();ctx.arc(pxb,pyb,br+6,0,Math.PI*2);ctx.stroke()}if((_fl&4)!==0){ctx.fillStyle='rgba(250,204,21,0.18)';ctx.fillRect(bx>50?PX+PW-24:PX,sy(G_TOP),24,sy(G_BOT)-sy(G_TOP))}ctx.fillStyle='#facc15';ctx.beginPath();ctx.arc(pxb,pyb-bz*5.5,br,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#0f172a';ctx.lineWidth=1.5;ctx.stroke();
-    let hg=0,ag=0;for(const e of evLog)if(e[0]<=i&&e[3]===1){const nm=(e[2]||'').match(/(\d+)-(\d+)/);if(nm){hg=+nm[1];ag=+nm[2]}}
+    /* crisp CM 03/04 white ball (no cloud trail) */
+    ctx.fillStyle='#f8fafc';ctx.strokeStyle='#0f172a';ctx.lineWidth=1.15;ctx.beginPath();ctx.arc(pxb,pyb-bz*2.1,br,0,6.2832);ctx.fill();ctx.stroke();ctx.fillStyle='rgba(15,23,42,0.22)';ctx.beginPath();ctx.arc(pxb+br*0.26,pyb-bz*2.1+br*0.28,br*0.42,0,6.2832);ctx.fill();ctx.fillStyle='rgba(255,255,255,0.95)';ctx.beginPath();ctx.arc(pxb-br*0.28,pyb-bz*2.1-br*0.28,br*0.30,0,6.2832);ctx.fill();
+    if(rep.offsideLog&&rep.offsideLog.length){for(let _ok=rep.offsideLog.length-1;_ok>=0;_ok--){const _oe=rep.offsideLog[_ok];if(_oe[0]<=i&&i-_oe[0]<=16){const _ox=sx(_oe[1]),_pxo=sx(_oe[2]),_pyo=sy(_oe[3]);ctx.save();ctx.strokeStyle='#f59e0b';ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.beginPath();ctx.moveTo(_ox,sy(0));ctx.lineTo(_ox,sy(65));ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='rgba(245,158,11,0.95)';ctx.fillRect(_pxo-24,_pyo-22,48,14);ctx.fillStyle='#0f172a';ctx.font='bold 9px sans-serif';ctx.textAlign='center';ctx.fillText('OFFSIDE',_pxo,_pyo-12);ctx.restore();break}}}
+    let hg=rep.baseScore?rep.baseScore[0]:0,ag=rep.baseScore?rep.baseScore[1]:0;for(const e of evLog)if(e[0]<=i&&e[3]===1){const nm=(e[2]||'').match(/(\d+)-(\d+)/);if(nm){hg=+nm[1];ag=+nm[2]}}
     ctx.fillStyle='rgba(0,0,0,0.52)';ctx.fillRect(PX+6,PY+6,68,22);ctx.font='700 17px monospace';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle='#facc15';ctx.fillText(fmt(a[ba+49]),PX+11,PY+8);
     ctx.fillStyle='rgba(15,23,42,0.86)';ctx.fillRect(W/2-115,4,230,20);ctx.fillStyle=kits[0][0];ctx.fillRect(W/2-115,4,6,20);ctx.fillStyle=kits[1][0];ctx.fillRect(W/2+109,4,6,20);
     ctx.fillStyle='#fff';ctx.font='800 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
@@ -1298,13 +1415,41 @@ function openLiveCMOverlay(rep,H,A,mpd){
     const scr=ovl.querySelector('#cmScr');if(scr)scr.value=String(i);
     if(cntE!==lastEvCnt){lastEvCnt=cntE;const rec=evLog.slice(Math.max(0,cntE-20),cntE).reverse();ovl.querySelector('#cmLog').innerHTML=rec.map(e=>`<div style="border-bottom:1px dashed #22352c;padding:2px 0;${e[3]?'color:#4ade80;font-weight:700':''}"><b style="color:#facc15;margin-right:6px">${e[1]}'</b>${esc(e[2])}</div>`).join('')}
   };
+  let _lastStFrame=-1,_possFrame=-1,_possH=0,_possA=0;
+  const _sLogArr=rep.statLog||null;
+  const _possAt=fi=>{
+    fi=cl(Math.floor(fi),0,n-1);
+    if(fi<_possFrame){_possFrame=-1;_possH=0;_possA=0}
+    for(let f=_possFrame+1;f<=fi;f++){
+      const o=isFlat?f*STR+47:47,ov=isFlat?frames[o]:(frames[f]&&frames[f][o]);
+      if(ov>=0){if(ov<11)_possH++;else _possA++}
+    }
+    _possFrame=fi;return[_possH,_possA];
+  };
+  const _calcLive=(fi)=>{
+    const tm={gl:[0,0],sh:[0,0],so:[0,0],xg:[0,0],pa:[0,0],po:[0,0],cr:[0,0],dr:[0,0],tk:[0,0],in:[0,0],co:[0,0],fk:[0,0],fl:[0,0],pn:[0,0],of:[0,0],bl:[0,0],sv:[0,0]};
+    const pl=[{},{}];
+    if(_sLogArr){for(let k=0;k<_sLogArr.length;k++){const e=_sLogArr[k];if(e[0]>fi)break;const sd=e[1],sl=e[2],ky=e[3],vl=e[4];if(tm[ky])tm[ky][sd]+=vl;if(sl>=0){let o=pl[sd][sl];if(!o)o=pl[sd][sl]={sh:0,so:0,xg:0,pa:0,po:0,cr:0,dr:0,tk:0,in:0,bl:0,sv:0,gl:0};if(o[ky]!=null)o[ky]+=vl}}}
+    return{tm,pl,poss:_possAt(fi)};
+  };
   const renderStats=()=>{
     if(!statsOpen)return;const box=ovl.querySelector('#cmPBody');
+    const curFi=Math.floor(fIdx),isLive=!!_sLogArr&&curFi<n-2;
+    const pct=(o,t)=>t?Math.round(o/t*100)+'%':'-';
     if(statsTab==='M'){
-      const p0=offS?Math.round((offS.share?.[0]||0.5)*100):50;
       const row=(l,a,b)=>`<tr><td>${a}</td><td style="text-align:center;color:#cbd5e1">${l}</td><td class="l">${b}</td></tr>`;
+      if(isLive){
+        const {tm,poss}=_calcLive(curFi);
+        const tp=poss[0]+poss[1],p0=tp?Math.round(poss[0]/tp*100):50;
+        box.innerHTML=`<table class="cmtbl"><thead><tr><th>${esc(H.name)}</th><th style="text-align:center">LIVE (${Math.min(120,Math.floor(curFi/Math.max(1,rep.hz||5)/60))}')</th><th class="l">${esc(A.name)}</th></tr></thead><tbody>`
+          +row('Goals',tm.gl[0],tm.gl[1])+row('xG',tm.xg[0].toFixed(2),tm.xg[1].toFixed(2))
+          +row('Possession',p0+'%',(100-p0)+'%')+row('Shots',tm.sh[0],tm.sh[1])+row('On Target',tm.so[0],tm.so[1])
+          +row('Passes (Acc%)',`${tm.pa[0]} (${pct(tm.po[0],tm.pa[0])})`,`${tm.pa[1]} (${pct(tm.po[1],tm.pa[1])})`)
+          +row('Crosses',tm.cr[0],tm.cr[1])+row('Dribbles',tm.dr[0],tm.dr[1])+row('Tackles',tm.tk[0],tm.tk[1])+row('Interceptions',tm.in[0],tm.in[1])
+          +row('Corners',tm.co[0],tm.co[1])+row('Free Kicks',tm.fk[0],tm.fk[1])+row('Penalties',tm.pn[0],tm.pn[1])+row('Offsides',tm.of[0],tm.of[1])+row('Blocks',tm.bl[0],tm.bl[1])+row('Saves',tm.sv[0],tm.sv[1])+row('Fouls',tm.fl[0],tm.fl[1])+'</tbody></table>';return;
+      }
+      const p0=offS?Math.round((offS.share?.[0]||0.5)*100):50;
       const ex=(k,l)=>offExt&&offExt[k]?row(l,offExt[k][0],offExt[k][1]):'';
-      const pct=(o,t)=>t?Math.round(o/t*100)+'%':'-';
       box.innerHTML=`<table class="cmtbl"><thead><tr><th>${esc(H.name)}</th><th style="text-align:center">Official Stat</th><th class="l">${esc(A.name)}</th></tr></thead><tbody>`
         +row('Goals',offG[0],offG[1])+(offS?row('xG',(offS.xg?.[0]||0).toFixed(2),(offS.xg?.[1]||0).toFixed(2)):'')
         +row('Possession',p0+'%',(100-p0)+'%')+ex('shots','Shots')+ex('sot','On Target')
@@ -1314,8 +1459,25 @@ function openLiveCMOverlay(rep,H,A,mpd){
         +(offS?row('Fouls',offS.fouls?.[0]||0,offS.fouls?.[1]||0):'')+'</tbody></table>';return;
     }
     if(!mpd){box.innerHTML='<div style="padding:12px;color:#94a3b8">No official player stats available.</div>';return}
-    const sd=statsTab==='H'?0:1,cols=[[0,'Player',1],[1,'Pos',1],[2,'Min'],[3,'Rat'],[4,'Sh'],[5,'SOT'],[6,'xG'],[7,'Pas'],[99,'%'],[9,'Cro'],[10,'Drb'],[12,'Tck'],[13,'Int'],[16,'Blk'],[17,'Sv']];
-    const vOf=(r,c)=>c===99?(r[7]?r[8]/r[7]:-1):r[c],pct=(o,t)=>t?Math.round(o/t*100)+'%':'-';
+    const sd=statsTab==='H'?0:1;
+    if(isLive){
+      const {pl}=_calcLive(curFi),curMinV=Math.min(120,Math.floor(curFi/Math.max(1,rep.hz||5)/60)),metaNow=syncMeta(curFi),subStart=new Map();
+      for(const sb of subLog)if(sb[0]<=curFi)subStart.set(sb[1],sb[0]);
+      const cols=[[0,'Player',1],[1,'Pos',1],[2,'Min'],[4,'Sh'],[5,'SOT'],[6,'xG'],[7,'Pas'],[99,'%'],[9,'Cro'],[10,'Drb'],[12,'Tck'],[13,'Int'],[16,'Blk'],[17,'Sv']];
+      const liveRows=[];
+      for(let slot=0;slot<22;slot++){
+        const m=metaNow[slot];if(!m||m[0]!==sd)continue;
+        const startF=subStart.get(slot),mins=startF==null?curMinV:Math.max(0,curMinV-Math.floor(startF/Math.max(1,rep.hz||5)/60));
+        const o=pl[sd][slot%11]||{sh:0,so:0,xg:0,pa:0,po:0,cr:0,dr:0,tk:0,in:0,bl:0,sv:0,gl:0};
+        liveRows.push([m[4],m[3],mins,0,o.sh,o.so,o.xg,o.pa,o.po,o.cr,o.dr,0,o.tk,o.in,0,0,o.bl,o.sv]);
+      }
+      const vOf=(r,c)=>c===99?(r[7]?r[8]/r[7]:-1):r[c];
+      liveRows.sort((a,b)=>{const va=vOf(a,sortCol),vb=vOf(b,sortCol);return typeof va==='string'?va.localeCompare(vb)*sortDir:(va-vb)*sortDir});
+      box.innerHTML=`<table class="cmtbl"><thead><tr>${cols.map(([c,l,isL])=>`<th${isL?' class="l"':''} data-c="${c}">${l}${sortCol===c?(sortDir<0?'▼':'▲'):''}</th>`).join('')}</tr></thead><tbody>${liveRows.map(r=>`<tr><td class="l"><b>${esc(r[0])}</b></td><td class="l">${esc(r[1])}</td><td>${r[2]}'</td><td>${r[4]}</td><td>${r[5]}</td><td>${r[6].toFixed(2)}</td><td>${r[7]}</td><td>${pct(r[8],r[7])}</td><td>${r[9]}</td><td>${r[10]}</td><td>${r[12]}</td><td>${r[13]}</td><td>${r[16]}</td><td>${r[17]}</td></tr>`).join('')}</tbody></table>`;
+      box.querySelectorAll('th[data-c]').forEach(el=>el.onclick=()=>{const c=+el.dataset.c;if(sortCol===c)sortDir=-sortDir;else{sortCol=c;sortDir=c<=1?1:-1}renderStats()});return;
+    }
+    const cols=[[0,'Player',1],[1,'Pos',1],[2,'Min'],[3,'Rat'],[4,'Sh'],[5,'SOT'],[6,'xG'],[7,'Pas'],[99,'%'],[9,'Cro'],[10,'Drb'],[12,'Tck'],[13,'Int'],[16,'Blk'],[17,'Sv']];
+    const vOf=(r,c)=>c===99?(r[7]?r[8]/r[7]:-1):r[c];
     const rows=(mpd[sd]||[]).slice().sort((a,b)=>{const va=vOf(a,sortCol),vb=vOf(b,sortCol);return typeof va==='string'?va.localeCompare(vb)*sortDir:(va-vb)*sortDir||(b[2]-a[2])});
     box.innerHTML=`<table class="cmtbl"><thead><tr>${cols.map(([c,l,isL])=>`<th${isL?' class="l"':''} data-c="${c}">${l}${sortCol===c?(sortDir<0?'▼':'▲'):''}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td class="l"><b>${esc(r[0])}</b></td><td class="l">${esc(r[1])}</td><td>${r[2]}'</td><td style="color:${r[3]>=7?'#4ade80':r[3]<5.6?'#f87171':'#e5e7eb'};font-weight:700">${r[3]?r[3].toFixed(1):'-'}</td><td>${r[4]}</td><td>${r[5]}</td><td>${r[6].toFixed(2)}</td><td>${r[7]}</td><td>${pct(r[8],r[7])}</td><td>${r[9]}</td><td>${r[10]}</td><td>${r[12]}</td><td>${r[13]}</td><td>${r[16]}</td><td>${r[17]}</td></tr>`).join('')}</tbody></table>`;
     box.querySelectorAll('th[data-c]').forEach(el=>el.onclick=()=>{const c=+el.dataset.c;if(sortCol===c)sortDir=-sortDir;else{sortCol=c;sortDir=c<=1?1:-1}renderStats()});
@@ -1323,7 +1485,7 @@ function openLiveCMOverlay(rep,H,A,mpd){
   const step=ts=>{
     if(!alive)return;if(!lastTs)lastTs=ts;const dSec=Math.min(0.1,(ts-lastTs)/1000);lastTs=ts;
     if(inIntro){if(playing){introT+=dSec;if(introT>=6.0){inIntro=false;const _sk=ovl.querySelector('#cmSkip');if(_sk)_sk.style.display='none'}}drawCeremony(introT);rafId=requestAnimationFrame(step);return;}
-    if(playing){fIdx+=dSec*speed*(rep.hz||4);if(fIdx>=n-1){fIdx=n-1;drawAt(fIdx);playing=false;ovl.querySelector('#cmPlay').textContent='Play';return}}
+    if(playing){fIdx+=dSec*speed*(rep.hz||4);if(fIdx>=n-1){fIdx=n-1;drawAt(fIdx);playing=false;ovl.querySelector('#cmPlay').textContent='Play';if(statsOpen)renderStats();return}if(statsOpen&&Math.abs(Math.floor(fIdx)-_lastStFrame)>=5){_lastStFrame=Math.floor(fIdx);renderStats()}}
     drawAt(fIdx);rafId=requestAnimationFrame(step);
   };
   const cleanup=()=>{alive=false;if(rafId)cancelAnimationFrame(rafId);document.removeEventListener('keydown',onKey)};
@@ -1332,12 +1494,12 @@ function openLiveCMOverlay(rep,H,A,mpd){
   ovl.querySelector('#cmClose').onclick=()=>{cleanup();ovl.remove()};
   ovl.querySelector('#cmPlay').onclick=e=>{playing=!playing;e.target.textContent=playing?'Pause':'Play';if(playing&&fIdx>=n-2)fIdx=0;lastTs=0};
   ovl.querySelector('#cmSpd').onchange=e=>{speed=+e.target.value||4};
-  ovl.querySelector('#cmScr').oninput=e=>{playing=false;ovl.querySelector('#cmPlay').textContent='Play';fIdx=cl(+e.target.value||0,0,n-1);drawAt(fIdx)};
+  ovl.querySelector('#cmScr').oninput=e=>{playing=false;ovl.querySelector('#cmPlay').textContent='Play';fIdx=cl(+e.target.value||0,0,n-1);drawAt(fIdx);if(statsOpen)renderStats()};
   ovl.querySelector('#cmFeet').onclick=e=>{showFeet=!showFeet;e.target.textContent=showFeet?'Feet: ON':'Feet: OFF';e.target.classList.toggle('act',showFeet)};
   ovl.querySelector('#cmNames').onclick=e=>{showNames=(showNames+1)%2;e.target.textContent=showNames===0?'Names: Active':'Names: All'};
-  ovl.querySelector('#cmPrevG').onclick=()=>{if(!goalFrames.length)return;let t=goalFrames[0];for(let k=goalFrames.length-1;k>=0;k--)if(goalFrames[k]<fIdx-25){t=goalFrames[k];break}fIdx=Math.max(0,t-45);drawAt(fIdx)};
-  ovl.querySelector('#cmNextG').onclick=()=>{if(!goalFrames.length)return;let t=goalFrames[goalFrames.length-1];for(let k=0;k<goalFrames.length;k++)if(goalFrames[k]>fIdx+10){t=goalFrames[k];break}fIdx=Math.max(0,t-45);drawAt(fIdx)};
-  ovl.querySelector('#cmNextH').onclick=()=>{if(!hiFrames.length)return;let t=hiFrames[0];for(let k=0;k<hiFrames.length;k++)if(hiFrames[k]>fIdx+15){t=hiFrames[k];break}fIdx=Math.max(0,t-35);drawAt(fIdx)};
+  ovl.querySelector('#cmPrevG').onclick=()=>{if(!goalFrames.length)return;let t=goalFrames[0];for(let k=goalFrames.length-1;k>=0;k--)if(goalFrames[k]<fIdx-25){t=goalFrames[k];break}fIdx=Math.max(0,t-45);drawAt(fIdx);if(statsOpen)renderStats()};
+  ovl.querySelector('#cmNextG').onclick=()=>{if(!goalFrames.length)return;let t=goalFrames[goalFrames.length-1];for(let k=0;k<goalFrames.length;k++)if(goalFrames[k]>fIdx+10){t=goalFrames[k];break}fIdx=Math.max(0,t-45);drawAt(fIdx);if(statsOpen)renderStats()};
+  ovl.querySelector('#cmNextH').onclick=()=>{if(!hiFrames.length)return;let t=hiFrames[0];for(let k=0;k<hiFrames.length;k++)if(hiFrames[k]>fIdx+15){t=hiFrames[k];break}fIdx=Math.max(0,t-35);drawAt(fIdx);if(statsOpen)renderStats()};
   const pan=ovl.querySelector('#cmPan'),bSt=ovl.querySelector('#cmStatsBtn');
   const tg=f=>{statsOpen=f!==undefined?f:!statsOpen;pan.style.display=statsOpen?'flex':'none';bSt.classList.toggle('act',statsOpen);if(statsOpen)renderStats()};
   bSt.onclick=()=>tg();ovl.querySelector('#cmPanX').onclick=()=>tg(false);

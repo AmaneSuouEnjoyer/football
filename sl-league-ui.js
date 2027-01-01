@@ -47,8 +47,8 @@ const SIM_FIELDS=[
 ['foulBase','Base total fouls per match',10,45,0.5,'Combined fouls baseline for both teams (~26.5 matches real Super Lig).'],
 ['foulYellowRate','Yellow card % per foul',5,40,0.5,'Chance each foul produces a yellow card (~17.5% = 1 in 5.7 fouls, ~4.6 yellows/match).'],
 ['foulRedRate','Straight red % per foul',0,2,0.02,'Chance each foul produces a straight red card (~0.18% = ~0.05 straight reds/match).']];
-function renderSimInputs(){const is2D=(SIM.matchEngine!=='classic');$('simGrid').innerHTML=`<div style="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;background:var(--soft);border:1px solid var(--line);border-radius:6px"><div><b>Live Match Engine</b><br><small class="mute">Applies to all future 1st League, 2nd League, Play-off &amp; Turkish Cup matches.</small></div><span class="row" style="gap:6px"><button type="button" class="chip" data-engpick="2d" aria-pressed="${is2D}">2D Coordinate (12 traits)</button><button type="button" class="chip" data-engpick="classic" aria-pressed="${!is2D}">Classic Poisson</button></span></div>`+SIM_FIELDS.map(([k,lab,mn,mx,st,desc])=>`<div><label>${lab} <input name="${k}" type="number" min="${mn}" max="${mx}" step="${st}" value="${SIM[k]}"></label><small class="mute">${desc}</small></div>`).join('')}
-if($('simGrid'))$('simGrid').onclick=e=>{const b=e.target.closest('[data-engpick]');if(!b)return;SIM.matchEngine=b.dataset.engpick;saveSim();renderSimInputs();if($('simMsg'))$('simMsg').textContent='Match engine set to '+(SIM.matchEngine==='2d'?'2D Coordinate':'Classic Poisson')+' for future matches.'};
+function renderSimInputs(){$('simGrid').innerHTML=`<div style="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;background:var(--soft);border:1px solid var(--line);border-radius:6px"><div><b>Live Match Engine</b><br><small class="mute">Unified CM 03/04 Spatial Engine — used for 100% of AI, League, Cup, Play-off &amp; Your XI matches.</small></div><span class="chip" style="pointer-events:none;font-weight:600">Single Engine: CM 03/04 2D</span></div>`+SIM_FIELDS.map(([k,lab,mn,mx,st,desc])=>`<div><label>${lab} <input name="${k}" type="number" min="${mn}" max="${mx}" step="${st}" value="${SIM[k]}"></label><small class="mute">${desc}</small></div>`).join('')}
+/* engine picker removed: unified simulateCM2D engine is always active */
 function applySimSettings(vals){
   for(const[k,lab,mn,mx]of SIM_FIELDS)if(vals[k]!==undefined&&vals[k]!==''&&+vals[k]===+vals[k])SIM[k]=clamp(+vals[k],mn,mx);
   saveSim();return SIM;
@@ -561,7 +561,7 @@ function drawCup(){
   const allM=Object.values(cup.matches).reverse();
   $('cupMatches').innerHTML=allM.length?allM.map(m=>`<button type="button" class="p ${m.h===L.me||m.a===L.me?'me':''}" data-cm="${m.id}"><span>${esc(L.teams[m.h].name)}${L.hasD2&&(L.teams[m.h].div||1)===2?' <small class="tag">L2</small>':''}</span><span><b>${m.g[0]} - ${m.g[1]}${m.et?' ET':''}${m.penSO?` (P ${m.penSO[0]}-${m.penSO[1]})`:''}</b>${m.att?`<br><small class="mute">👥 ${(m.att.att/1000).toFixed(1)}k</small>`:''}</span><span>${esc(L.teams[m.a].name)}${L.hasD2&&(L.teams[m.a].div||1)===2?' <small class="tag">L2</small>':''}</span></button>`).join(''):'<p class="mute">No cup matches played yet.</p>';
   const sc=new Map();
-  for(const mid in cup.events)for(const e of cup.events[mid])if(!e.type&&e.scorer_id){const ti=+e.scorer_id.split('-')[0],k=ti+'|'+e.scorer_name;let x=sc.get(k);if(!x){x={n:e.scorer_name,uid:uidFor(ti,e.scorer_name),t:L.teams[ti].name,g:0};sc.set(k,x)}x.g++}
+  for(const mid in cup.events)for(const e of cup.events[mid])if(!e.type&&e.scorer_id){const ti=+String(e.scorer_id).split('-')[0];if(isNaN(ti)||!L.teams[ti])continue;const k=ti+'|'+e.scorer_name;let x=sc.get(k);if(!x){x={n:e.scorer_name,uid:uidFor(ti,e.scorer_name),t:L.teams[ti].name,g:0};sc.set(k,x)}x.g++}
   const rows=[...sc.values()].sort((x,y)=>y.g-x.g||x.n.localeCompare(y.n,'tr')).map((x,i)=>`<tr><td>${i+1}</td><td>${pBtn(x.n,x.uid)} <small>${esc(x.t)}</small></td><td><b>${x.g}</b></td></tr>`).join('');
   $('cupScorers').innerHTML=rows?`<table><tr><th>#</th><th>Player</th><th>G</th></tr>${rows}</table>`:'<p class="mute">No cup goals yet.</p>';
 }
@@ -763,3 +763,31 @@ SIM_FIELDS.push(['e2Stamina','2D stamina effect',0,3,0.1,'How much low stamina h
 SIM_FIELDS.push(['e2Late','2D late-goal effect',0,3,0.1,'Higher = more goals late in matches']);SIM_DEF.e2Late=1.8;if(SIM.e2Late===undefined)SIM.e2Late=1.8;
 SIM_FIELDS.push(['e2Corners','2D corner frequency',0.5,2,0.05,'More or fewer corners']);SIM_DEF.e2Corners=1.35;if(SIM.e2Corners===undefined)SIM.e2Corners=1.35;
 SIM_FIELDS.push(['e2Pens','2D penalty frequency',0,3,0.1,'More or fewer penalties']);SIM_DEF.e2Pens=1.3;if(SIM.e2Pens===undefined)SIM.e2Pens=1.3;
+
+/* Live controls read directly by simulateCM2D. The older Poisson/e2 fields remain
+   in saved settings for compatibility, but are not presented as live CM knobs. */
+const CM_LIVE_FIELDS=[
+['cmShotVolume','CM shot volume',0.25,2,0.05,'Scales open-play, long-shot, free-kick and header shot decisions. 1 = current behaviour.',1],
+['cmFinish','CM finishing / accuracy',0.5,1.5,0.05,'Higher values make shots more accurate and raise recorded xG; lower values miss more.',1],
+['cmGK','CM goalkeeping / saves',0.5,1.5,0.05,'Scales save probability, penalty conversion against the GK and cross claiming.',1],
+['cmPass','CM passing tempo',0.5,1.5,0.05,'Higher values reduce holding/dribbling and make passes cleaner; 1 = current behaviour.',1],
+['cmDribble','CM dribble frequency',0.5,1.5,0.05,'Scales take-on/dribble decisions without changing the 5 Hz tick rate.',1],
+['cmCross','CM crossing frequency',0.5,1.5,0.05,'Scales wing/fullback crossing decisions.',1],
+['cmCorner','CM corner frequency',0.5,1.5,0.05,'Scales corner restarts after saves and blocks.',1],
+['cmPenalty','CM penalty frequency',0.25,2,0.05,'Scales fouls committed inside the penalty area.',1],
+['cmOffside','CM offside frequency',0.25,2,0.05,'Scales offside whistles on forward passes.',1],
+['cmStamina','CM stamina drain / late effect',0,2,0.05,'Scales open-play stamina drain and the late-match penalty.',1],
+['cmLate','CM late-match momentum',0,2,0.05,'Scales late-game comeback/trail momentum effects.',1],
+['cmStar','CM attribute influence',0,2,0.05,'Scales how strongly attacking attributes influence passing and shooting decisions.',1],
+['cmGoalShare','CM repeat-shot sharing',0,2,0.05,'Extra penalty for consecutive shots by one player. 0 = current behaviour; raise to spread chances.',0],
+['cmAssist','CM assist credit chance',0,1,0.05,'Probability that the final pass receives assist credit. 1 = current behaviour.',1],
+['cmRoleST','CM shot role: ST',0,3,0.05,'Shot decision weight for strikers.',1.45],
+['cmRoleWing','CM shot role: wingers',0,3,0.05,'Shot decision weight for AML/AMR.',1.55],
+['cmRoleAMC','CM shot role: AMC',0,3,0.05,'Shot decision weight for attacking midfielders.',1.55],
+['cmRoleWM','CM shot role: wide midfield',0,3,0.05,'Shot decision weight for ML/MR.',1.20],
+['cmRoleMID','CM shot role: central midfield',0,3,0.05,'Shot decision weight for MC.',1.15],
+['cmRoleDM','CM shot role: defensive midfield',0,3,0.05,'Shot decision weight for DM.',0.50],
+['cmRoleFB','CM shot role: fullbacks/wingbacks',0,3,0.05,'Shot decision weight for DL/DR/WBL/WBR.',0.28],
+['cmRoleDC','CM shot role: centre-backs',0,3,0.05,'Shot decision weight for DC.',0.20]
+];
+for(const f of CM_LIVE_FIELDS){SIM_FIELDS.push(f);SIM_DEF[f[0]]=f[6];if(SIM[f[0]]===undefined)SIM[f[0]]=f[6];}

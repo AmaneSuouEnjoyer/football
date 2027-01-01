@@ -29,9 +29,9 @@ const COACHES=[
 {n:'Pep Guardiola',r:95,age:55},{n:'Carlo Ancelotti',r:93,age:66},{n:'José Mourinho',r:90,age:63},{n:'Fatih Terim',r:87,age:72},{n:'Ralf Rangnick',r:86,age:67},
 {n:'Şenol Güneş',r:85,age:73},{n:'Abdullah Avcı',r:82,age:62},{n:'Slaven Bilić',r:79,age:57},{n:'Mustafa Denizli',r:78,age:76},{n:'Rıza Çalımbay',r:75,age:62}];
 const COACH_AGE_MAP={'Okan Buruk':52,'İsmail Kartal':64,'Viscenso Italiano':48,'Vincenzo Italiano':48,'Fatih Tekke':48,'Usman Aga':50,'Stanimir Stoilov':58,'Nuri Şahin':37,'Recep Uçar':50,'İlhan Palut':49,'Selçuk İnan':40,'Erwin Koeman':64,'Kemal Kılıç':69,'Şenol Can':42,'Selçuk Şahin':44,'Hakan Keleş':53,'Volkan Demirel':44,'Serkan Özbalta':46,'Hüseyin Eroğlu':53,'Thomas Reis':52,'Domenico Tedesco':40,'Sergen Yalçın':53,'Pep Guardiola':55,'Carlo Ancelotti':66,'José Mourinho':63,'Fatih Terim':72,'Ralf Rangnick':67,'Şenol Güneş':73,'Abdullah Avcı':62,'Slaven Bilić':57,'Mustafa Denizli':76,'Rıza Çalımbay':62};
-/* sim settings: every knob is live and editable in League > Sim settings. Defaults are the original values */
-const SIM_DEF={chances:24,dynamicShots:1,midExp:1.65,xgFactor:0.095,xgExp:1.55,defFloor:10,defGkBlend:0.65,assistChance:68,homeAdv:7,coachScale:400,coachWin:4,coachLoss:4,coachMargin:1,coachCap:2,derbySmallMult:2.5,derbyBigMult:4,leagueMomScale:0.005,matchMomScale:0.008,formUnderdogMul:1.15,scorerOvrExp:2.4,freshSubBoost:1.15,outfieldPtsOvr:0.020,gkPtsOvr:0.035,swST:11.0,swWing:4.2,swAMC:3.9,swWideMid:2.8,swMC:2.9,swDM:1.9,swWB:1.7,swFB:1.3,swDC:1.8,awST:3.5,awWing:14.5,awAMC:14.5,awWideMid:11.5,awMC:10.8,awDM:6.5,awWB:7.5,awFB:6.2,awDC:1.6,startBudgetOverride:0,crowdHomeScale:3.0,foulBase:24.5,foulYellowRate:16.5,foulRedRate:0.18,matchEngine:'2d'};
-let SIM={...SIM_DEF,...(emb&&emb.sim?emb.sim:{})};
+/* sim settings: live CM controls are editable in Test Lab; legacy fields remain for saved-settings compatibility */
+const SIM_DEF={chances:24,dynamicShots:1,midExp:1.65,xgFactor:0.095,xgExp:1.55,defFloor:10,defGkBlend:0.65,assistChance:68,homeAdv:7,coachScale:400,coachWin:4,coachLoss:4,coachMargin:1,coachCap:2,derbySmallMult:2.5,derbyBigMult:4,leagueMomScale:0.005,matchMomScale:0.008,formUnderdogMul:1.15,scorerOvrExp:2.4,freshSubBoost:1.15,outfieldPtsOvr:0.020,gkPtsOvr:0.035,swST:11.0,swWing:4.2,swAMC:3.9,swWideMid:2.8,swMC:2.9,swDM:1.9,swWB:1.7,swFB:1.3,swDC:1.8,awST:3.5,awWing:14.5,awAMC:14.5,awWideMid:11.5,awMC:10.8,awDM:6.5,awWB:7.5,awFB:6.2,awDC:1.6,startBudgetOverride:0,crowdHomeScale:3.0,foulBase:24.5,foulYellowRate:16.5,foulRedRate:0.18,cmShotVolume:1,cmFinish:1,cmGK:1,cmPass:1,cmDribble:1,cmCross:1,cmCorner:1,cmPenalty:1,cmOffside:1,cmStamina:1,cmLate:1,cmStar:1,cmGoalShare:0,cmAssist:1,cmRoleST:1.45,cmRoleWing:1.55,cmRoleAMC:1.55,cmRoleWM:1.20,cmRoleMID:1.15,cmRoleDM:0.50,cmRoleFB:0.28,cmRoleDC:0.20,matchEngine:'cm2d'};
+let SIM={...SIM_DEF,...(emb&&emb.sim?emb.sim:{}),matchEngine:'cm2d'};
 if(!hasServer)try{const s=JSON.parse(localStorage.getItem('sl380sim'));if(s){
   /* old saved defaults (win 8, loss 8, margin 3, cap 2) inflated good coaches to 99 - if untouched, move to the new defaults */
   if(s.coachWin===8&&s.coachLoss===8&&s.coachMargin===3&&s.coachCap===2){delete s.coachWin;delete s.coachLoss;delete s.coachMargin;delete s.coachCap}
@@ -48,6 +48,7 @@ if(!hasServer)try{const s=JSON.parse(localStorage.getItem('sl380sim'));if(s){
   if(s.leagueMomScale===0.009)delete s.leagueMomScale
   if(s.coachScale===500)delete s.coachScale;if(s.midExp===1.7&&s.xgFactor===0.086&&s.xgExp===1.75){delete s.midExp;delete s.xgFactor;delete s.xgExp}
   SIM={...SIM,...s}}}catch(e){}
+SIM.matchEngine='cm2d';
 if(SIM.midExp===2.2&&SIM.xgFactor===0.083&&SIM.xgExp===2.15&&SIM.leagueMomScale===0.007){SIM={...SIM,midExp:SIM_DEF.midExp,xgFactor:SIM_DEF.xgFactor,xgExp:SIM_DEF.xgExp,leagueMomScale:SIM_DEF.leagueMomScale}}
 if(SIM.foulBase===26.5&&SIM.foulYellowRate===17.5){SIM.foulBase=24.5;SIM.foulYellowRate=16.5}
 if(SIM.e2Volume===2.05||SIM.e2Volume===3.55||SIM.e2Volume===4.15){SIM.e2Volume=3.85;SIM.e2Conv=1.36;SIM.e2Gap=0.14}
